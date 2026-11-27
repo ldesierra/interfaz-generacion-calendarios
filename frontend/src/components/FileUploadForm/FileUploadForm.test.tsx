@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { REQUIRED_FILES } from "../../api/types";
@@ -17,13 +17,38 @@ function csvFile(name: string) {
   return new File(["id\n1\n"], `${name}.csv`, { type: "text/csv" });
 }
 
-// El formulario precarga los 4 CSV de referencia (ver REFERENCE_FILES) al
-// montar, así que cualquier mock de fetch tiene que responder a esas
-// llamadas además de a la del submit — si no, el mock termina respondiendo
-// a la primera carga de ejemplo en vez de al POST.
-function mockFetch(handleApiCall: (input: RequestInfo | URL) => Response | Promise<Response>) {
-  vi.mocked(fetch).mockImplementation(async (input) => {
+// El formulario precarga los CSV recordados al montar: primero pregunta por el
+// default guardado y, si no hay, cae al ejemplo de `public/ejemplos_csv`. El
+// mock tiene que contestar las dos cosas, además de la llamada del submit — si
+// no, el handler del test termina respondiendo a una precarga en vez de al POST
+// (un 201 genérico haría que el form se dé por lleno con basura).
+// `defaultsGuardados` simula los defaults que el usuario ya dejó guardados.
+function mockFetch(
+  handleApiCall: (input: RequestInfo | URL) => Response | Promise<Response>,
+  defaultsGuardados: Record<string, string> = {},
+) {
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const metodo = (init?.method ?? "GET").toUpperCase();
+
+    if (url === "/api/defaults" && metodo === "GET") {
+      const guardados = Object.keys(defaultsGuardados).map((nombre) => ({
+        nombre,
+        origen: `${nombre}-guardado.csv`,
+        guardado_en: "2026-11-01T00:00:00+00:00",
+        bytes: defaultsGuardados[nombre].length,
+      }));
+      return new Response(JSON.stringify({ guardados, recordables: [] }), { status: 200 });
+    }
+    if (url.startsWith("/api/defaults/") && metodo === "GET") {
+      const nombre = url.slice("/api/defaults/".length);
+      const contenido = defaultsGuardados[nombre];
+      if (contenido === undefined) return new Response(null, { status: 404 });
+      return new Response(contenido, { status: 200, headers: { "Content-Type": "text/csv" } });
+    }
+    if (url.startsWith("/api/defaults/") && (metodo === "PUT" || metodo === "DELETE")) {
+      return handleApiCall(input);
+    }
     if (url.includes("/ejemplos_csv/")) {
       return new Response("col\nval\n", { status: 200, headers: { "Content-Type": "text/csv" } });
     }
@@ -363,5 +388,140 @@ describe("FileUploadForm", () => {
     await clickContinuar(user);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/failed to fetch/i);
+  });
+  // --- Memoria de la app: los CSV que quedan como default para la próxima vez ---
+
+  it("precarga el default guardado en vez del ejemplo de fábrica", async () => {
+    mockFetch(
+      () => {
+        throw new Error("unexpected fetch call in this test");
+      },
+      { unidades_curriculares: "unidad_curricular,codigo\nFisica 3,1153\n" },
+    );
+
+    const { container } = render(<FileUploadForm onCaseCreated={vi.fn()} />);
+
+    const row = await waitFor(() => {
+      const el = container.querySelector<HTMLElement>("#file-unidades_curriculares")?.closest("li");
+      if (!el?.textContent?.includes("unidades_curriculares.csv")) throw new Error("todavía no");
+      return el;
+    });
+    // Se avisa que viene de un default guardado y se ofrece volver al original.
+    expect(row).toHaveTextContent(/default guardado/i);
+    expect(row.querySelector("button")).toBeTruthy();
+    // El de fábrica no se pidió para ese archivo.
+    const ejemplos = vi.mocked(fetch).mock.calls.map(([i]) => String(i));
+    expect(ejemplos).not.toContain("/ejemplos_csv/unidades_curriculares.csv");
+    expect(ejemplos).toContain("/ejemplos_csv/turnos.csv");
+  });
+
+  it("precarga un CSV del paso 2 si tiene default, y así deja de pedirlo", async () => {
+    mockFetch(
+      () => {
+        throw new Error("unexpected fetch call in this test");
+      },
+      { inscriptos: "uc,inscriptos\n1153,100\n" },
+    );
+
+    const { container } = render(<FileUploadForm onCaseCreated={vi.fn()} />);
+    const user = userEvent.setup();
+    await goToOverlapSubstep(user);
+
+    await waitFor(() => {
+      const row = container.querySelector<HTMLElement>("#file-inscriptos")?.closest("li");
+      expect(row).toHaveTextContent("inscriptos.csv");
+    });
+  });
+
+  it("guarda como default el CSV que el usuario cambió, recién al crearse el caso", async () => {
+    const user = userEvent.setup();
+    const guardados: string[] = [];
+    mockFetch((input) => {
+      const url = String(input);
+      if (url.startsWith("/api/defaults/")) {
+        guardados.push(url.slice("/api/defaults/".length));
+        return new Response(JSON.stringify({ nombre: "x", origen: "x.csv", guardado_en: "", bytes: 1 }), {
+          status: 200,
+        });
+      }
+      return new Response(
+        JSON.stringify({ case_id: "abc123", created_at: "2026-09-20T00:00:00Z", files_received: REQUIRED_FILES }),
+        { status: 201 },
+      );
+    });
+
+    const { container } = render(<FileUploadForm onCaseCreated={vi.fn()} />);
+    // Reemplaza un CSV de referencia precargado por uno propio.
+    await waitFor(() => expect(container.querySelector("#file-carreras")).toBeTruthy());
+    await user.upload(container.querySelector<HTMLInputElement>("#file-carreras")!, csvFile("carreras"));
+
+    await goToCaseSubstep(user, container);
+    // Todavía no se guardó nada: el caso no existe hasta el submit final.
+    expect(guardados).toEqual([]);
+
+    await uploadFiles(user, container, CASE_FILES);
+    await clickContinuar(user);
+
+    await waitFor(() => expect(guardados).toContain("carreras"));
+    // Se guardan los que el usuario eligió a mano: el de referencia que
+    // reemplazó y los seis del paso 2, que siempre los sube él.
+    expect([...guardados].sort()).toEqual([...SUBSTEP2_FILES, "carreras"].sort());
+    // Los de referencia que quedaron precargados no se vuelven a guardar.
+    expect(guardados).not.toContain("turnos");
+    expect(guardados).not.toContain("semestres");
+    expect(guardados).not.toContain("unidades_curriculares");
+  });
+
+  it("no guarda ningún default si el caso fue rechazado", async () => {
+    const user = userEvent.setup();
+    const guardados: string[] = [];
+    mockFetch((input) => {
+      const url = String(input);
+      if (url.startsWith("/api/defaults/")) {
+        guardados.push(url);
+        return new Response("{}", { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({
+          error: "schema_validation_failed",
+          details: [{ file: "datos", issue: "falta la columna 'alta_co'" }],
+        }),
+        { status: 422 },
+      );
+    });
+
+    const { container } = render(<FileUploadForm onCaseCreated={vi.fn()} />);
+    await waitFor(() => expect(container.querySelector("#file-carreras")).toBeTruthy());
+    await user.upload(container.querySelector<HTMLInputElement>("#file-carreras")!, csvFile("carreras"));
+    await goToCaseSubstep(user, container);
+    await uploadFiles(user, container, CASE_FILES);
+    await clickContinuar(user);
+
+    await screen.findByText(/falta la columna/i);
+    expect(guardados).toEqual([]);
+  });
+
+  it("«Volver al original» olvida el default y recupera el de fábrica", async () => {
+    const user = userEvent.setup();
+    const borrados: string[] = [];
+    mockFetch(
+      (input) => {
+        borrados.push(String(input));
+        return new Response(null, { status: 204 });
+      },
+      { carreras: "codigo,nombre\nA,Ingenieria\n" },
+    );
+
+    const { container } = render(<FileUploadForm onCaseCreated={vi.fn()} />);
+    const row = await waitFor(() => {
+      const el = container.querySelector<HTMLElement>("#file-carreras")?.closest("li");
+      if (!el?.textContent?.includes("default guardado")) throw new Error("todavía no");
+      return el;
+    });
+
+    await user.click(within(row).getByRole("button", { name: /volver al original/i }));
+
+    await waitFor(() => expect(borrados).toContain("/api/defaults/carreras"));
+    await waitFor(() => expect(row).not.toHaveTextContent(/default guardado/i));
   });
 });

@@ -1,7 +1,20 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import { CheckCircle2, Circle } from "lucide-react";
-import { createCase, SchemaValidationApiError } from "../../api/client";
-import { REQUIRED_FILES, type RequiredFileName } from "../../api/types";
+import {
+  createCase,
+  fetchDefaultFile,
+  forgetDefault,
+  listDefaults,
+  saveDefault,
+  SchemaValidationApiError,
+} from "../../api/client";
+import {
+  REMEMBERED_FILES,
+  REQUIRED_FILES,
+  type DefaultItem,
+  type RememberedFileName,
+  type RequiredFileName,
+} from "../../api/types";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button, buttonVariants } from "../ui/button";
 import { Input } from "../ui/input";
@@ -35,9 +48,9 @@ interface FileUploadFormProps {
 }
 
 // Estos CSV son de referencia (carreras, semestres, turnos, UCs) y suelen
-// repetirse igual entre casos, así que se precargan desde los ejemplos para
-// no obligar a subirlos a mano cada vez. El usuario puede reemplazarlos
-// igual eligiendo otro archivo en el input correspondiente.
+// repetirse igual entre casos, así que se precargan para no obligar a
+// subirlos a mano cada vez: primero el default que el usuario haya guardado
+// y, si no guardó ninguno, el de fábrica de `public/ejemplos_csv`.
 const REFERENCE_FILES: RequiredFileName[] = [
   "unidades_curriculares",
   "turnos",
@@ -48,6 +61,15 @@ const REFERENCE_FILES: RequiredFileName[] = [
 const OVERLAP_FILES: RequiredFileName[] = ["trayectoria_sugerida", "previas", "inscriptos", "coincidencia"];
 
 const SUBSTEP2_FILES: RequiredFileName[] = [...OVERLAP_FILES, "preasignaciones", "profesores"];
+
+// Los CSV que la app recuerda entre casos (ver defaults_store.RECORDADOS):
+// los cuatro de referencia y los seis del paso 2. Cuando el usuario sube uno
+// distinto pasa a ser el default de la próxima vez.
+const REMEMBERED = new Set<string>(REMEMBERED_FILES);
+
+function esRecordable(name: RequiredFileName): name is RememberedFileName {
+  return REMEMBERED.has(name);
+}
 
 const CASE_FILES = REQUIRED_FILES.filter(
   (name) => !REFERENCE_FILES.includes(name) && !SUBSTEP2_FILES.includes(name),
@@ -75,6 +97,11 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
   const [capacidades, setCapacidades] = useState<Map<number, Map<TurnoId, string>>>(new Map());
   const [facCp, setFacCp] = useState("");
   const [altaCo, setAltaCo] = useState("");
+  // Qué CSV tiene un default guardado por el usuario, y con qué archivo.
+  const [defaults, setDefaults] = useState<Partial<Record<RememberedFileName, DefaultItem>>>({});
+  // Los que el usuario eligió a mano en esta sesión: al crear el caso pasan
+  // a ser el default, pisando el anterior.
+  const [elegidos, setElegidos] = useState<Set<RememberedFileName>>(new Set());
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<RequiredFileName, string>>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -82,26 +109,74 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
   useEffect(() => {
     let cancelled = false;
 
-    Promise.all(
-      REFERENCE_FILES.map(async (name) => {
+    // Cada archivo se resuelve por separado: si uno falla, los demás igual se
+    // precargan y el usuario sube a mano sólo el que falta.
+    async function precargar(name: RememberedFileName): Promise<readonly [RequiredFileName, File] | null> {
+      try {
+        const guardado = await fetchDefaultFile(name);
+        if (guardado) return [name, guardado] as const;
+      } catch {
+        // Sin backend de defaults se sigue con el de fábrica.
+      }
+      if (!REFERENCE_FILES.includes(name)) return null;
+      try {
         const response = await fetch(`/ejemplos_csv/${name}.csv`);
-        if (!response.ok) throw new Error(`No se pudo cargar ${name}.csv`);
+        if (!response.ok) return null;
         const blob = await response.blob();
         return [name, new File([blob], `${name}.csv`, { type: "text/csv" })] as const;
-      }),
-    )
-      .then((entries) => {
+      } catch {
+        return null;
+      }
+    }
+
+    listDefaults()
+      .then(({ guardados }) => {
         if (cancelled) return;
-        setFiles((prev) => ({ ...Object.fromEntries(entries), ...prev }));
+        setDefaults(Object.fromEntries(guardados.map((d) => [d.nombre, d])));
       })
       .catch(() => {
-        // Si falla la carga de los ejemplos, el usuario los sube a mano igual.
+        // La lista es informativa: sin ella los archivos igual se precargan.
       });
+
+    Promise.all(REMEMBERED_FILES.map(precargar)).then((entries) => {
+      if (cancelled) return;
+      const cargados = entries.filter((e): e is readonly [RequiredFileName, File] => e !== null);
+      setFiles((prev) => ({ ...Object.fromEntries(cargados), ...prev }));
+    });
 
     return () => {
       cancelled = true;
     };
   }, []);
+
+  /** Vuelve a usarse el CSV de fábrica para este archivo. */
+  async function handleOlvidarDefault(name: RememberedFileName) {
+    await forgetDefault(name);
+    setDefaults((prev) => {
+      const { [name]: _quitado, ...rest } = prev;
+      return rest;
+    });
+    setElegidos((prev) => {
+      const next = new Set(prev);
+      next.delete(name);
+      return next;
+    });
+    setFiles((prev) => {
+      const { [name]: _quitado, ...rest } = prev;
+      return rest as FileMap;
+    });
+    if (REFERENCE_FILES.includes(name)) {
+      try {
+        const response = await fetch(`/ejemplos_csv/${name}.csv`);
+        if (response.ok) {
+          const blob = await response.blob();
+          setFiles((prev) => ({ ...prev, [name]: new File([blob], `${name}.csv`, { type: "text/csv" }) }));
+        }
+      } catch {
+        // Queda vacío y el usuario lo sube a mano.
+      }
+    }
+  }
 
   const sortedDias = useMemo(() => {
     const sorted = [...selectedDias].sort((a, b) => a.getTime() - b.getTime());
@@ -250,6 +325,9 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
     if (!file) return;
     setFiles((prev) => ({ ...prev, [name]: file }));
     setFieldErrors((prev) => ({ ...prev, [name]: undefined }));
+    if (esRecordable(name)) {
+      setElegidos((prev) => new Set(prev).add(name));
+    }
   }
 
   function handleViewFile(file: File) {
@@ -276,6 +354,15 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
 
     try {
       const created = await createCase(files as Record<RequiredFileName, File>);
+      // Recién con el caso creado se guardan los defaults: así nunca queda
+      // precargado un CSV que el alta rechazó. Que falle guardarlos no invalida
+      // el caso, que ya existe.
+      await Promise.all(
+        [...elegidos].map((name) => {
+          const file = files[name];
+          return file ? saveDefault(name, file).catch(() => undefined) : undefined;
+        }),
+      );
       onCaseCreated(created.case_id);
     } catch (err) {
       if (err instanceof SchemaValidationApiError) {
@@ -311,6 +398,7 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
         {visibleFiles.flatMap((name) => {
           const file = files[name];
           const error = fieldErrors[name];
+          const guardado = esRecordable(name) ? defaults[name] : undefined;
 
           if (name === "dias") {
             return (
@@ -518,6 +606,24 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
               <span className="min-w-0 flex-1 truncate text-muted-foreground">
                 {file ? file.name : "sin archivo"}
               </span>
+              {guardado && (
+                <span
+                  className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
+                  title={`Guardado el ${guardado.guardado_en.slice(0, 10)} desde ${guardado.origen}`}
+                >
+                  default guardado
+                </span>
+              )}
+              {guardado && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => handleOlvidarDefault(guardado.nombre)}
+                >
+                  Volver al original
+                </Button>
+              )}
               {file && !SUBSTEP2_FILES.includes(name) && (
                 <Button
                   type="button"

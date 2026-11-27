@@ -218,3 +218,50 @@ def parse_calendar_csv(text: str) -> list[Placement]:
     if not placements:
         raise CalendarParseError("El calendario no tiene ninguna evaluación asignada.")
     return placements
+
+
+@dataclass(frozen=True)
+class Evaluacion:
+    """Una celda del formato generado, leída sin validar nada más que su forma."""
+
+    codigo: str
+    dia: int
+    turno: int
+
+
+def scan_generado(text: str) -> list[Evaluacion]:
+    """Todas las evaluaciones del formato generado, repetidas incluidas.
+
+    `parse_calendar_csv` corta ante la primera UC repetida porque arma un
+    calendario que tiene que ser consistente. La validación suelta
+    (`calendar_uc_check`) necesita lo contrario: seguir leyendo para poder
+    informar todos los problemas juntos, así que lee con esta.
+    """
+    rows = _rows(text)
+    if len(rows) < 2:
+        raise CalendarParseError("El calendario no tiene filas de días.")
+    header, body = rows[0], rows[1:]
+    if len(header) < 2:
+        raise CalendarParseError("Falta al menos una columna de turno.")
+    turnos = [_index(label, "Turno", "Encabezado") for label in header[1:]]
+
+    evaluaciones: list[Evaluacion] = []
+    for row in body:
+        dia = _index(row[0], "Día", f'Fila "{row[0]}"')
+        for position, turno in enumerate(turnos, start=1):
+            cell = row[position].strip() if position < len(row) else ""
+            if not cell:
+                continue
+            for part in cell.split(" & "):
+                match = _EVALUACION.match(part.strip())
+                if not match:
+                    raise CalendarParseError(
+                        f'Día {dia}, Turno {turno}: no se pudo leer el código de "{part.strip()}".'
+                    )
+                evaluaciones.append(
+                    Evaluacion(codigo=match.group(2).strip(), dia=dia, turno=turno)
+                )
+
+    if not evaluaciones:
+        raise CalendarParseError("El calendario no tiene ninguna evaluación asignada.")
+    return evaluaciones

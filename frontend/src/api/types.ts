@@ -155,3 +155,55 @@ export interface ChangeIssue {
   field: string;
   issue: string;
 }
+
+// --- Defaults recordados: los CSVs que la app guarda entre casos ---
+
+// Mismo orden que RECORDADOS en backend/app/services/defaults_store.py.
+export const REMEMBERED_FILES = [
+  "unidades_curriculares",
+  "turnos",
+  "semestres",
+  "carreras",
+  "trayectoria_sugerida",
+  "previas",
+  "inscriptos",
+  "coincidencia",
+  "preasignaciones",
+  "profesores",
+] as const;
+
+export type RememberedFileName = (typeof REMEMBERED_FILES)[number];
+
+export interface DefaultItem {
+  nombre: RememberedFileName;
+  // Nombre del archivo tal como lo subió el usuario.
+  origen: string;
+  guardado_en: string;
+  bytes: number;
+}
+
+export interface DefaultsList {
+  guardados: DefaultItem[];
+  recordables: RememberedFileName[];
+}
+
+// --- Validación de UCs de un calendario (no necesita un caso) ---
+
+export interface UcFaltante {
+  // La evaluación tal como está escrita en el calendario.
+  texto: string;
+  dia: number | null;
+  // UCs del catálogo con nombre parecido, para sugerir la corrección.
+  parecidas: string[];
+}
+
+export interface UcCheckResult {
+  formato: FormatoCalendarioName;
+  total: number;
+  reconocidas: number;
+  faltantes: UcFaltante[];
+  sin_evaluacion: string[];
+  duplicadas: string[];
+}
+
+export type FormatoCalendarioName = "generado" | "viejo";

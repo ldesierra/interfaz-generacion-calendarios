@@ -17,6 +17,9 @@ export function HomePage() {
           <Link to="/modificacion" className={cn(buttonVariants({ size: "lg", variant: "outline" }))}>
             Modificacion calendario existente
           </Link>
+          <Link to="/validacion" className={cn(buttonVariants({ size: "lg", variant: "outline" }))}>
+            Validacion UC calendario
+          </Link>
         </div>
       </div>
     </main>

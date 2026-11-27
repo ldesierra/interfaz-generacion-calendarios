@@ -213,3 +213,12 @@ def validate_case_files(
         issues.extend(_validate_preasignaciones_reference_turnos_dias(files))
 
     return issues
+
+
+def validate_single_file(name: str, file_obj: Optional[IO[bytes]]) -> list[ValidationIssue]:
+    """Valida un CSV suelto, fuera del alta de un caso.
+
+    Lo usa `PUT /api/defaults/{nombre}` para no guardar como default un archivo
+    que después vaya a romper el alta. No corre las validaciones cruzadas entre
+    archivos, que necesitan el caso entero."""
+    return _validate_file(name, file_obj)
