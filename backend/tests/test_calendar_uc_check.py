@@ -162,3 +162,25 @@ def test_endpoint_no_crea_ningun_caso():
     # validación no necesita ninguno: el POST no recibe ni devuelve case_id.
     assert "case_id" not in _post(_GENERADO, _UCS).json()
     assert antes == 200
+
+
+def test_el_endpoint_devuelve_todos_los_campos_del_servicio():
+    """Contrato con la pantalla: si un campo del resultado no sale en el JSON,
+    el front lee `undefined` y se cae. Pasó con `duplicadas`."""
+    import dataclasses
+
+    from backend.app.services.calendar_uc_check import UcCheckResult
+
+    esperados = {f.name for f in dataclasses.fields(UcCheckResult)}
+    body = _post(_GENERADO, _UCS).json()
+    assert esperados <= set(body), f"faltan en la respuesta: {esperados - set(body)}"
+
+
+def test_el_endpoint_informa_las_repetidas():
+    calendario = (
+        "Día/Turno,Turno 1\n"
+        "Día 1,Fisica 3 (1153)\n"
+        "Día 2,Fisica 3 (1153)\n"
+    )
+    body = _post(calendario, _UCS).json()
+    assert body["duplicadas"] == ["1153 aparece en los días 1, 2"]

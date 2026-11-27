@@ -148,7 +148,12 @@ function Resultado({
   onCopiar: () => void;
   copiado: boolean;
 }) {
-  const { formato, total, reconocidas, faltantes, duplicadas, sin_evaluacion: sinEvaluacion } = resultado;
+  // Con `?? []` un campo que falte en la respuesta no puede dejar la pantalla
+  // en blanco: se ve el resto del resultado igual.
+  const { formato, total, reconocidas } = resultado;
+  const faltantes = resultado.faltantes ?? [];
+  const duplicadas = resultado.duplicadas ?? [];
+  const sinEvaluacion = resultado.sin_evaluacion ?? [];
   const todoBien = faltantes.length === 0 && duplicadas.length === 0;
 
   return (

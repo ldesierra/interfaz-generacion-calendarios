@@ -18,6 +18,7 @@ class UcCheckOut(BaseModel):
     reconocidas: int
     faltantes: list[FaltanteOut]
     sin_evaluacion: list[str]
+    duplicadas: list[str]
 
 
 async def _texto(file: UploadFile, que: str) -> str:
@@ -39,10 +40,12 @@ async def validate_calendar_ucs(
         resultado = check_calendar_ucs(calendario_txt, ucs_txt)
     except UcCheckError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+    # Se arma desde el dataclass entero en vez de campo por campo: si mañana
+    # `UcCheckResult` suma uno y este modelo no, pydantic lo grita acá en vez de
+    # dejarlo afuera de la respuesta sin que nadie se entere.
     return UcCheckOut(
-        formato=resultado.formato,
-        total=resultado.total,
-        reconocidas=resultado.reconocidas,
-        faltantes=[FaltanteOut(**vars(f)) for f in resultado.faltantes],
-        sin_evaluacion=resultado.sin_evaluacion,
+        **{
+            **vars(resultado),
+            "faltantes": [FaltanteOut(**vars(f)) for f in resultado.faltantes],
+        }
     )
