@@ -95,6 +95,10 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
   const [selectedDias, setSelectedDias] = useState<Date[]>([]);
   const [turnoSelections, setTurnoSelections] = useState<Map<number, Set<TurnoId>>>(new Map());
   const [capacidades, setCapacidades] = useState<Map<number, Map<TurnoId, string>>>(new Map());
+  // Valor que "Aplicar" copia a todos los turnos ya elegidos. No se manda al
+  // backend: sólo evita tipear el mismo número N veces antes de corregir los pocos
+  // que difieren.
+  const [capacidadDefault, setCapacidadDefault] = useState("");
   const [facCp, setFacCp] = useState("");
   const [altaCo, setAltaCo] = useState("");
   // Qué CSV tiene un default guardado por el usuario, y con qué archivo.
@@ -308,6 +312,23 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
     setFieldErrors((prev) => ({ ...prev, capacidad: undefined }));
   }
 
+  /** Pisa la capacidad de todos los turnos elegidos con el valor por defecto. */
+  function aplicarCapacidadDefault() {
+    if (capacidadDefault === "") return;
+    const next = new Map<number, Map<TurnoId, string>>();
+    for (const date of selectedDias) {
+      const key = date.getTime();
+      const turnos = turnoSelections.get(key);
+      if (!turnos || turnos.size === 0) continue;
+      next.set(key, new Map([...turnos].map((id) => [id, capacidadDefault])));
+    }
+    if (next.size === 0) return;
+
+    setCapacidades(next);
+    updateCapacidadFile(selectedDias, turnoSelections, next);
+    setFieldErrors((prev) => ({ ...prev, capacidad: undefined }));
+  }
+
   function handleFacCpChange(value: string) {
     setFacCp(value);
     updateDatosFile(value, altaCo);
@@ -500,6 +521,42 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
                     <span className="text-xs text-muted-foreground">seleccioná turnos primero</span>
                   )}
                 </div>
+                {pairs.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 rounded-md bg-muted/50 px-2 py-1.5">
+                    <label htmlFor="capacidad-default" className="text-xs text-muted-foreground">
+                      Capacidad por defecto
+                    </label>
+                    <Input
+                      id="capacidad-default"
+                      type="number"
+                      min={0}
+                      step={1}
+                      inputMode="numeric"
+                      className="h-8 w-28"
+                      value={capacidadDefault}
+                      onChange={(event) => setCapacidadDefault(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key !== "Enter") return;
+                        // El form entero se manda con Enter; acá eso sería mandar
+                        // el paso sin querer en vez de aplicar el valor.
+                        event.preventDefault();
+                        aplicarCapacidadDefault();
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={capacidadDefault === ""}
+                      onClick={aplicarCapacidadDefault}
+                    >
+                      Aplicar
+                    </Button>
+                    <span className="text-xs text-muted-foreground">
+                      a los {pairs.length} turnos; después podés cambiar los que difieran
+                    </span>
+                  </div>
+                )}
                 {pairs.length > 0 && (
                   <ul className="flex flex-col divide-y divide-border">
                     {pairs.map(({ date, diaId, turno }) => {

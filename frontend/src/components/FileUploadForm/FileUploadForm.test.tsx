@@ -88,6 +88,16 @@ async function uploadFiles(
   }
 }
 
+/** Lee un File generado por el form: jsdom no implementa `File.text()`. */
+function leerCsv(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(file);
+  });
+}
+
 /** Completa la capacidad del par (día, turno) indicado en "capacidad". */
 async function fillCapacidad(
   user: ReturnType<typeof userEvent.setup>,
@@ -281,6 +291,61 @@ describe("FileUploadForm", () => {
     expect(mananaButton).toHaveAttribute("aria-pressed", "true");
     await user.click(mananaButton);
     expect(mananaButton).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("«Aplicar» copia la capacidad por defecto a todos los turnos elegidos", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<FileUploadForm onCaseCreated={vi.fn()} />);
+    await goToCaseSubstep(user, container);
+
+    // Sin turnos elegidos no hay nada que aplicar, así que el campo no está.
+    expect(container.querySelector("#capacidad-default")).not.toBeInTheDocument();
+
+    await selectDia(user, container, 1);
+    await selectDia(user, container, 3);
+    await selectTurno(user, container, 1, "Mañana");
+    await selectTurno(user, container, 1, "Tarde");
+    await selectTurno(user, container, 3, "Mañana");
+
+    const aplicar = screen.getByRole("button", { name: /^aplicar$/i });
+    expect(aplicar).toBeDisabled();
+
+    await user.type(container.querySelector<HTMLInputElement>("#capacidad-default")!, "2400");
+    await user.click(aplicar);
+
+    const valores = () =>
+      ["1-1", "1-3", "3-1"].map(
+        (par) =>
+          container.querySelector<HTMLInputElement>(`[data-testid="capacidad-row-${par}"] input`)!.value,
+      );
+    expect(valores()).toEqual(["2400", "2400", "2400"]);
+
+    // Y después se corrige sólo el que difiere, sin perder los demás.
+    await fillCapacidad(user, container, 1, 3, "1800");
+    expect(valores()).toEqual(["2400", "1800", "2400"]);
+  });
+
+  it("la capacidad aplicada llega al CSV que se manda", async () => {
+    const user = userEvent.setup();
+    mockFetch(
+      () =>
+        new Response(JSON.stringify({ case_id: "abc123", created_at: "x", files_received: REQUIRED_FILES }), {
+          status: 201,
+        }),
+    );
+
+    const { container } = render(<FileUploadForm onCaseCreated={vi.fn()} />);
+    await goToCaseSubstep(user, container);
+    // Deja el día 1 con turno Mañana en 100, y le suma Tarde sin capacidad.
+    await uploadFiles(user, container, CASE_FILES);
+    await selectTurno(user, container, 1, "Tarde");
+    await user.type(container.querySelector<HTMLInputElement>("#capacidad-default")!, "2400");
+    await user.click(screen.getByRole("button", { name: /^aplicar$/i }));
+    await clickContinuar(user);
+
+    const [, options] = vi.mocked(fetch).mock.calls.find(([input]) => input === "/api/cases")!;
+    const enviado = (options!.body as FormData).get("capacidad") as File;
+    expect(await leerCsv(enviado)).toBe("id_dia,id_turno,capacidad\n1,1,2400\n1,3,2400\n");
   });
 
   it("submits the case and calls onCaseCreated on success", async () => {
