@@ -45,7 +45,10 @@ function CardDescription({ className, ...props }: React.ComponentProps<"p">) {
 }
 
 function CardContent({ className, ...props }: React.ComponentProps<"div">) {
-  return <div data-slot="card-content" className={cn("px-6", className)} {...props} />;
+  // `pb-6` acá y no en cada página: sin él lo último del contenido (un botón,
+  // el pie de una lista) queda pegado al borde de la tarjeta. Nadie usa
+  // `CardFooter`, que es el que traía el padding de abajo, así que no se duplica.
+  return <div data-slot="card-content" className={cn("px-6 pb-6", className)} {...props} />;
 }
 
 function CardFooter({ className, ...props }: React.ComponentProps<"div">) {
