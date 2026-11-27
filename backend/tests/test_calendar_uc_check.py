@@ -192,3 +192,30 @@ def test_distingue_repetida_en_dos_dias_de_repetida_el_mismo_dia():
     mismo_dia = "Día/Turno,Turno 1,Turno 2\nDía 1,Fisica 3 (1153),Fisica 3 (1153)\n"
     assert check_calendar_ucs(dos_dias, _UCS).duplicadas == ["1153 aparece en los días 1 y 2"]
     assert check_calendar_ucs(mismo_dia, _UCS).duplicadas == ["1153 aparece 2 veces el día 1"]
+
+
+def test_la_planilla_vieja_repite_la_misma_evaluacion_por_carrera():
+    """Cada carrera que cursa la UC la lista, y a veces con otro nombre. Eso es
+    una sola evaluación, no una repetición: marcarla sería un falso positivo."""
+    planilla = (
+        "Carrera,Semestre,Día 1,Día 2\n"
+        "Electrica,Septimo,Intro. Invest. De Operaciones,\n"
+        "Computacion,Quinto,Intro. A la investigación de Operaciones,\n"
+        "Civil,Quinto,Intro. A la invest. De Operaciones,\n"
+    )
+    ucs = "unidad_curricular,codigo\nIntro. Invest. De Operaciones,1521\n"
+    r = check_calendar_ucs(planilla, ucs)
+    assert r.duplicadas == []
+    assert r.reconocidas == 1
+
+
+def test_la_planilla_vieja_si_marca_la_misma_evaluacion_en_dos_dias():
+    planilla = (
+        "Carrera,Semestre,Día 1,Día 2\n"
+        "Electrica,Septimo,Intro. Invest. De Operaciones,\n"
+        "Computacion,Quinto,,Intro. A la invest. De Operaciones\n"
+    )
+    ucs = "unidad_curricular,codigo\nIntro. Invest. De Operaciones,1521\n"
+    assert check_calendar_ucs(planilla, ucs).duplicadas == [
+        "Intro. Invest. De Operaciones aparece en los días 1 y 2"
+    ]

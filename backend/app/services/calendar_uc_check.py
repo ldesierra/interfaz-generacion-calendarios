@@ -170,10 +170,17 @@ def check_calendar_ucs(calendario: str, unidades_curriculares: str) -> UcCheckRe
     except CalendarParseError as exc:
         raise UcCheckError(str(exc)) from exc
 
+    # En la planilla vieja una misma evaluación aparece una vez por cada carrera
+    # que la cursa, y encima escrita distinto ("Intro. Invest. De Operaciones" /
+    # "Intro. A la invest. De Operaciones"). Varias veces el mismo día es ese
+    # caso normal, no una repetición: ahí sólo molesta que caiga en días
+    # distintos. En el formato generado, en cambio, cada celda es un turno
+    # concreto, así que dos veces el mismo día sí es una UC duplicada.
+    mismo_dia_es_duplicado = formato == "generado"
     duplicadas = [
         _mensaje_duplicada(etiqueta[clave], dias)
         for clave, dias in dias_por_clave.items()
-        if len(dias) > 1
+        if len(set(dias)) > 1 or (mismo_dia_es_duplicado and len(dias) > 1)
     ]
 
     return UcCheckResult(
