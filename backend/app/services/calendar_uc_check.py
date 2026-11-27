@@ -99,6 +99,24 @@ def _parecidas(texto: str, por_nombre: dict[str, _Uc]) -> list[str]:
     return [f"{por_nombre[c].nombre} ({por_nombre[c].codigo})" for c in cercanos]
 
 
+def _enumerar(dias: list[int]) -> str:
+    if len(dias) == 1:
+        return str(dias[0])
+    return f"{', '.join(str(d) for d in dias[:-1])} y {dias[-1]}"
+
+
+def _mensaje_duplicada(etiqueta: str, dias: list[int]) -> str:
+    """Una evaluación repetida: en días distintos, o varias veces el mismo día.
+
+    Las dos cosas son un problema (una UC va en un solo turno), pero hay que
+    distinguirlas: "aparece en los días 1" para dos turnos del mismo día no se
+    entiende."""
+    distintos = sorted(set(dias))
+    if len(distintos) > 1:
+        return f"{etiqueta} aparece en los días {_enumerar(distintos)}"
+    return f"{etiqueta} aparece {len(dias)} veces el día {distintos[0]}"
+
+
 def check_calendar_ucs(calendario: str, unidades_curriculares: str) -> UcCheckResult:
     """Qué evaluaciones del calendario no están en la lista de UCs."""
     ucs = _leer_ucs(unidades_curriculares)
@@ -153,9 +171,9 @@ def check_calendar_ucs(calendario: str, unidades_curriculares: str) -> UcCheckRe
         raise UcCheckError(str(exc)) from exc
 
     duplicadas = [
-        f"{etiqueta[clave]} aparece en los días {', '.join(str(d) for d in sorted(set(dias)))}"
+        _mensaje_duplicada(etiqueta[clave], dias)
         for clave, dias in dias_por_clave.items()
-        if len(set(dias)) > 1 or len(dias) > 1
+        if len(dias) > 1
     ]
 
     return UcCheckResult(

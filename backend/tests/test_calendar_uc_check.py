@@ -80,7 +80,7 @@ def test_una_uc_repetida_no_corta_la_lectura():
         "Día 2,Fisica 3 (1153),Otra Fantasma (8888)\n"
     )
     r = check_calendar_ucs(calendario, _UCS)
-    assert r.duplicadas == ["1153 aparece en los días 1, 2"]
+    assert r.duplicadas == ["1153 aparece en los días 1 y 2"]
     assert sorted(f.texto for f in r.faltantes) == ["8888", "9999"]
 
 
@@ -183,4 +183,12 @@ def test_el_endpoint_informa_las_repetidas():
         "Día 2,Fisica 3 (1153)\n"
     )
     body = _post(calendario, _UCS).json()
-    assert body["duplicadas"] == ["1153 aparece en los días 1, 2"]
+    assert body["duplicadas"] == ["1153 aparece en los días 1 y 2"]
+
+
+def test_distingue_repetida_en_dos_dias_de_repetida_el_mismo_dia():
+    """"aparece en los días 1" para dos turnos del mismo día no se entiende."""
+    dos_dias = "Día/Turno,Turno 1\nDía 1,Fisica 3 (1153)\nDía 2,Fisica 3 (1153)\n"
+    mismo_dia = "Día/Turno,Turno 1,Turno 2\nDía 1,Fisica 3 (1153),Fisica 3 (1153)\n"
+    assert check_calendar_ucs(dos_dias, _UCS).duplicadas == ["1153 aparece en los días 1 y 2"]
+    assert check_calendar_ucs(mismo_dia, _UCS).duplicadas == ["1153 aparece 2 veces el día 1"]
