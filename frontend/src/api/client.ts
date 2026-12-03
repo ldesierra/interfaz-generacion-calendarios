@@ -2,12 +2,16 @@ import {
   REQUIRED_FILES,
   type CaseCreated,
   type Catalog,
+  type DefaultItem,
+  type DefaultsList,
   type ChangeIssue,
   type CoincidenciaItem,
   type JobResultResponse,
   type JobStatusResponse,
+  type RememberedFileName,
   type RequiredFileName,
   type SchemaValidationError,
+  type UcCheckResult,
   type SolveAccepted,
   type SolveParams,
   type Trayectoria,
@@ -224,4 +228,61 @@ export async function deriveCase(
     throw new ApiError(await parseJsonError(response), response.status);
   }
   return response.json();
+}
+
+// --- Defaults recordados ---
+
+export async function listDefaults(): Promise<DefaultsList> {
+  const response = await fetch("/api/defaults");
+  if (!response.ok) {
+    throw new ApiError(await parseJsonError(response), response.status);
+  }
+  return response.json();
+}
+
+/** El CSV guardado como default, o null si se usa el de fábrica. */
+export async function fetchDefaultFile(nombre: RememberedFileName): Promise<File | null> {
+  const response = await fetch(`/api/defaults/${nombre}`);
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    throw new ApiError(await parseJsonError(response), response.status);
+  }
+  const blob = await response.blob();
+  return new File([blob], `${nombre}.csv`, { type: "text/csv" });
+}
+
+/** Guarda este CSV como default de `nombre` para las próximas veces. */
+export async function saveDefault(nombre: RememberedFileName, file: File): Promise<DefaultItem> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const response = await fetch(`/api/defaults/${nombre}`, { method: "PUT", body: formData });
+  if (response.ok) return response.json();
+  if (response.status === 422) {
+    const body: SchemaValidationError = await response.json();
+    throw new SchemaValidationApiError(body.details);
+  }
+  throw new ApiError(await parseJsonError(response), response.status);
+}
+
+/** Olvida el default guardado y vuelve a usarse el de fábrica. */
+export async function forgetDefault(nombre: RememberedFileName): Promise<void> {
+  const response = await fetch(`/api/defaults/${nombre}`, { method: "DELETE" });
+  if (response.status !== 204 && response.status !== 404) {
+    throw new ApiError(await parseJsonError(response), response.status);
+  }
+}
+
+// --- Validación de UCs de un calendario ---
+
+export async function validateCalendarUcs(
+  calendario: File,
+  unidadesCurriculares: File,
+): Promise<UcCheckResult> {
+  const formData = new FormData();
+  formData.append("calendario", calendario);
+  formData.append("unidades_curriculares", unidadesCurriculares);
+
+  const response = await fetch("/api/validate-calendar-ucs", { method: "POST", body: formData });
+  if (response.ok) return response.json();
+  throw new ApiError(await parseJsonError(response), response.status);
 }

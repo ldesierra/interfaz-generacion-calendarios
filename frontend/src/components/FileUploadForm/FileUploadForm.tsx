@@ -1,7 +1,17 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import { CheckCircle2, Circle } from "lucide-react";
-import { createCase, SchemaValidationApiError } from "../../api/client";
-import { REQUIRED_FILES, type RequiredFileName } from "../../api/types";
+import {
+  createCase,
+  fetchDefaultFile,
+  saveDefault,
+  SchemaValidationApiError,
+} from "../../api/client";
+import {
+  REMEMBERED_FILES,
+  REQUIRED_FILES,
+  type RememberedFileName,
+  type RequiredFileName,
+} from "../../api/types";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button, buttonVariants } from "../ui/button";
 import { Input } from "../ui/input";
@@ -35,9 +45,9 @@ interface FileUploadFormProps {
 }
 
 // Estos CSV son de referencia (carreras, semestres, turnos, UCs) y suelen
-// repetirse igual entre casos, así que se precargan desde los ejemplos para
-// no obligar a subirlos a mano cada vez. El usuario puede reemplazarlos
-// igual eligiendo otro archivo en el input correspondiente.
+// repetirse igual entre casos, así que se precargan para no obligar a
+// subirlos a mano cada vez: primero el default que el usuario haya guardado
+// y, si no guardó ninguno, el de fábrica de `public/ejemplos_csv`.
 const REFERENCE_FILES: RequiredFileName[] = [
   "unidades_curriculares",
   "turnos",
@@ -48,6 +58,15 @@ const REFERENCE_FILES: RequiredFileName[] = [
 const OVERLAP_FILES: RequiredFileName[] = ["trayectoria_sugerida", "previas", "inscriptos", "coincidencia"];
 
 const SUBSTEP2_FILES: RequiredFileName[] = [...OVERLAP_FILES, "preasignaciones", "profesores"];
+
+// Los CSV que la app recuerda entre casos (ver defaults_store.RECORDADOS):
+// los cuatro de referencia y los seis del paso 2. Cuando el usuario sube uno
+// distinto pasa a ser el default de la próxima vez.
+const REMEMBERED = new Set<string>(REMEMBERED_FILES);
+
+function esRecordable(name: RequiredFileName): name is RememberedFileName {
+  return REMEMBERED.has(name);
+}
 
 const CASE_FILES = REQUIRED_FILES.filter(
   (name) => !REFERENCE_FILES.includes(name) && !SUBSTEP2_FILES.includes(name),
@@ -73,8 +92,15 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
   const [selectedDias, setSelectedDias] = useState<Date[]>([]);
   const [turnoSelections, setTurnoSelections] = useState<Map<number, Set<TurnoId>>>(new Map());
   const [capacidades, setCapacidades] = useState<Map<number, Map<TurnoId, string>>>(new Map());
+  // Valor que "Aplicar" copia a todos los turnos ya elegidos. No se manda al
+  // backend: sólo evita tipear el mismo número N veces antes de corregir los pocos
+  // que difieren.
+  const [capacidadDefault, setCapacidadDefault] = useState("");
   const [facCp, setFacCp] = useState("");
   const [altaCo, setAltaCo] = useState("");
+  // Los que el usuario eligió a mano en esta sesión: al crear el caso pasan
+  // a ser el default, pisando el anterior.
+  const [elegidos, setElegidos] = useState<Set<RememberedFileName>>(new Set());
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<RequiredFileName, string>>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -82,21 +108,31 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
   useEffect(() => {
     let cancelled = false;
 
-    Promise.all(
-      REFERENCE_FILES.map(async (name) => {
+    // Cada archivo se resuelve por separado: si uno falla, los demás igual se
+    // precargan y el usuario sube a mano sólo el que falta.
+    async function precargar(name: RememberedFileName): Promise<readonly [RequiredFileName, File] | null> {
+      try {
+        const guardado = await fetchDefaultFile(name);
+        if (guardado) return [name, guardado] as const;
+      } catch {
+        // Sin backend de defaults se sigue con el de fábrica.
+      }
+      if (!REFERENCE_FILES.includes(name)) return null;
+      try {
         const response = await fetch(`/ejemplos_csv/${name}.csv`);
-        if (!response.ok) throw new Error(`No se pudo cargar ${name}.csv`);
+        if (!response.ok) return null;
         const blob = await response.blob();
         return [name, new File([blob], `${name}.csv`, { type: "text/csv" })] as const;
-      }),
-    )
-      .then((entries) => {
-        if (cancelled) return;
-        setFiles((prev) => ({ ...Object.fromEntries(entries), ...prev }));
-      })
-      .catch(() => {
-        // Si falla la carga de los ejemplos, el usuario los sube a mano igual.
-      });
+      } catch {
+        return null;
+      }
+    }
+
+    Promise.all(REMEMBERED_FILES.map(precargar)).then((entries) => {
+      if (cancelled) return;
+      const cargados = entries.filter((e): e is readonly [RequiredFileName, File] => e !== null);
+      setFiles((prev) => ({ ...Object.fromEntries(cargados), ...prev }));
+    });
 
     return () => {
       cancelled = true;
@@ -192,6 +228,19 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
   function handleDiasChange(dates: Date[]) {
     setSelectedDias(dates);
     setFieldErrors((prev) => ({ ...prev, dias: undefined }));
+
+    // Un día recién elegido arranca con los tres turnos marcados: es el caso
+    // normal, y destildar los pocos que no van cuesta menos que tildar 3 por
+    // día (con 23 días son 69 clicks). Los días que ya estaban conservan lo
+    // que el usuario haya elegido, incluso si no dejó ninguno — por eso
+    // `toggleTurno` guarda un Set vacío en vez de borrar la entrada.
+    const conTurnos = new Map<number, Set<TurnoId>>();
+    for (const date of dates) {
+      const key = date.getTime();
+      const previo = turnoSelections.get(key);
+      conTurnos.set(key, new Set(previo ?? TURNOS.map((t) => t.id)));
+    }
+    setTurnoSelections(conTurnos);
     if (dates.length === 0) {
       setFiles((prev) => {
         const { dias: _dias, ...rest } = prev;
@@ -200,8 +249,8 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
     } else {
       setFiles((prev) => ({ ...prev, dias: new File([diasToCsv(dates)], "dias.csv", { type: "text/csv" }) }));
     }
-    updateTurnosDiasFile(dates, turnoSelections);
-    updateCapacidadFile(dates, turnoSelections, capacidades);
+    updateTurnosDiasFile(dates, conTurnos);
+    updateCapacidadFile(dates, conTurnos, capacidades);
   }
 
   function toggleTurno(date: Date, turnoId: TurnoId) {
@@ -209,9 +258,10 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
     const current = new Set(turnoSelections.get(key));
     if (current.has(turnoId)) current.delete(turnoId);
     else current.add(turnoId);
+    // Se guarda el Set aunque quede vacío: "el usuario sacó los tres" tiene que
+    // distinguirse de "este día es nuevo", que es lo que mira `handleDiasChange`.
     const next = new Map(turnoSelections);
-    if (current.size === 0) next.delete(key);
-    else next.set(key, current);
+    next.set(key, current);
 
     setTurnoSelections(next);
     updateTurnosDiasFile(selectedDias, next);
@@ -227,6 +277,23 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
     const next = new Map(capacidades);
     if (current.size === 0) next.delete(key);
     else next.set(key, current);
+
+    setCapacidades(next);
+    updateCapacidadFile(selectedDias, turnoSelections, next);
+    setFieldErrors((prev) => ({ ...prev, capacidad: undefined }));
+  }
+
+  /** Pisa la capacidad de todos los turnos elegidos con el valor por defecto. */
+  function aplicarCapacidadDefault() {
+    if (capacidadDefault === "") return;
+    const next = new Map<number, Map<TurnoId, string>>();
+    for (const date of selectedDias) {
+      const key = date.getTime();
+      const turnos = turnoSelections.get(key);
+      if (!turnos || turnos.size === 0) continue;
+      next.set(key, new Map([...turnos].map((id) => [id, capacidadDefault])));
+    }
+    if (next.size === 0) return;
 
     setCapacidades(next);
     updateCapacidadFile(selectedDias, turnoSelections, next);
@@ -250,6 +317,9 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
     if (!file) return;
     setFiles((prev) => ({ ...prev, [name]: file }));
     setFieldErrors((prev) => ({ ...prev, [name]: undefined }));
+    if (esRecordable(name)) {
+      setElegidos((prev) => new Set(prev).add(name));
+    }
   }
 
   function handleViewFile(file: File) {
@@ -276,6 +346,15 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
 
     try {
       const created = await createCase(files as Record<RequiredFileName, File>);
+      // Recién con el caso creado se guardan los defaults: así nunca queda
+      // precargado un CSV que el alta rechazó. Que falle guardarlos no invalida
+      // el caso, que ya existe.
+      await Promise.all(
+        [...elegidos].map((name) => {
+          const file = files[name];
+          return file ? saveDefault(name, file).catch(() => undefined) : undefined;
+        }),
+      );
       onCaseCreated(created.case_id);
     } catch (err) {
       if (err instanceof SchemaValidationApiError) {
@@ -413,6 +492,42 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
                   )}
                 </div>
                 {pairs.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 rounded-md bg-muted/50 px-2 py-1.5">
+                    <label htmlFor="capacidad-default" className="text-xs text-muted-foreground">
+                      Capacidad por defecto
+                    </label>
+                    <Input
+                      id="capacidad-default"
+                      type="number"
+                      min={0}
+                      step={1}
+                      inputMode="numeric"
+                      className="h-8 w-28"
+                      value={capacidadDefault}
+                      onChange={(event) => setCapacidadDefault(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key !== "Enter") return;
+                        // El form entero se manda con Enter; acá eso sería mandar
+                        // el paso sin querer en vez de aplicar el valor.
+                        event.preventDefault();
+                        aplicarCapacidadDefault();
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={capacidadDefault === ""}
+                      onClick={aplicarCapacidadDefault}
+                    >
+                      Aplicar
+                    </Button>
+                    <span className="text-xs text-muted-foreground">
+                      a los {pairs.length} turnos; después podés cambiar los que difieran
+                    </span>
+                  </div>
+                )}
+                {pairs.length > 0 && (
                   <ul className="flex flex-col divide-y divide-border">
                     {pairs.map(({ date, diaId, turno }) => {
                       const value = capacidades.get(date.getTime())?.get(turno.id) ?? "";
@@ -503,14 +618,18 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
               key={name}
               data-testid={`file-row-${name}`}
               className={cn(
-                "flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border px-3 py-2 text-sm",
+                "flex flex-col gap-1 rounded-md border px-3 py-2 text-sm",
                 error ? "border-destructive/40 bg-destructive/5" : "border-border",
               )}
             >
+              {/* Una sola línea, sin `flex-wrap`: con el nombre del archivo más
+                  "Ver archivo" y "Elegir archivo" la fila se partía en dos. El
+                  que cede es el nombre, que trunca. */}
+              <div className="flex items-center gap-x-3">
               {error ? (
                 <Circle className="size-4 shrink-0 text-destructive" aria-hidden="true" />
               ) : file ? (
-                <CheckCircle2 className="size-4 shrink-0 text-success" aria-hidden="true" />
+                <CheckCircle2 className="size-4 shrink-0 text-primary" aria-hidden="true" />
               ) : (
                 <Circle className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               )}
@@ -523,6 +642,7 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
                   type="button"
                   variant="ghost"
                   size="sm"
+                  className="shrink-0"
                   onClick={() => handleViewFile(file)}
                 >
                   Ver archivo
@@ -537,12 +657,16 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
               />
               <Label
                 htmlFor={inputId}
-                className={cn(buttonVariants({ variant: "outline", size: "sm" }), "cursor-pointer")}
+                className={cn(
+                  buttonVariants({ variant: "outline", size: "sm" }),
+                  "shrink-0 cursor-pointer",
+                )}
               >
                 Elegir archivo
               </Label>
+              </div>
               {error && (
-                <p className="w-full text-xs text-destructive" role="alert">
+                <p className="text-xs text-destructive" role="alert">
                   {error}
                 </p>
               )}

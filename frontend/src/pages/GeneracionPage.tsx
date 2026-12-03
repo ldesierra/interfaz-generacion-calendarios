@@ -55,7 +55,7 @@ export function GeneracionPage() {
   const currentIndex = STEPS.findIndex((s) => s.kind === step.kind);
 
   return (
-    <main className="min-h-screen bg-muted/30 px-4 py-10">
+    <main className="min-h-screen bg-muted/30 px-4 pb-10 pt-20">
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
         <header className="flex flex-col gap-1 text-center">
           <h1 className="text-2xl font-semibold tracking-tight">Calendario de evaluaciones</h1>

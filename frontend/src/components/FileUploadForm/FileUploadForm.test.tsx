@@ -17,13 +17,38 @@ function csvFile(name: string) {
   return new File(["id\n1\n"], `${name}.csv`, { type: "text/csv" });
 }
 
-// El formulario precarga los 4 CSV de referencia (ver REFERENCE_FILES) al
-// montar, así que cualquier mock de fetch tiene que responder a esas
-// llamadas además de a la del submit — si no, el mock termina respondiendo
-// a la primera carga de ejemplo en vez de al POST.
-function mockFetch(handleApiCall: (input: RequestInfo | URL) => Response | Promise<Response>) {
-  vi.mocked(fetch).mockImplementation(async (input) => {
+// El formulario precarga los CSV recordados al montar: primero pregunta por el
+// default guardado y, si no hay, cae al ejemplo de `public/ejemplos_csv`. El
+// mock tiene que contestar las dos cosas, además de la llamada del submit — si
+// no, el handler del test termina respondiendo a una precarga en vez de al POST
+// (un 201 genérico haría que el form se dé por lleno con basura).
+// `defaultsGuardados` simula los defaults que el usuario ya dejó guardados.
+function mockFetch(
+  handleApiCall: (input: RequestInfo | URL) => Response | Promise<Response>,
+  defaultsGuardados: Record<string, string> = {},
+) {
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const metodo = (init?.method ?? "GET").toUpperCase();
+
+    if (url === "/api/defaults" && metodo === "GET") {
+      const guardados = Object.keys(defaultsGuardados).map((nombre) => ({
+        nombre,
+        origen: `${nombre}-guardado.csv`,
+        guardado_en: "2026-11-01T00:00:00+00:00",
+        bytes: defaultsGuardados[nombre].length,
+      }));
+      return new Response(JSON.stringify({ guardados, recordables: [] }), { status: 200 });
+    }
+    if (url.startsWith("/api/defaults/") && metodo === "GET") {
+      const nombre = url.slice("/api/defaults/".length);
+      const contenido = defaultsGuardados[nombre];
+      if (contenido === undefined) return new Response(null, { status: 404 });
+      return new Response(contenido, { status: 200, headers: { "Content-Type": "text/csv" } });
+    }
+    if (url.startsWith("/api/defaults/") && (metodo === "PUT" || metodo === "DELETE")) {
+      return handleApiCall(input);
+    }
     if (url.includes("/ejemplos_csv/")) {
       return new Response("col\nval\n", { status: 200, headers: { "Content-Type": "text/csv" } });
     }
@@ -46,11 +71,11 @@ async function uploadFiles(
       continue;
     }
     if (name === "turnos_dias") {
-      await selectTurno(user, container, 1, "Mañana");
+      // Un día elegido ya trae los tres turnos marcados; no hay nada que tocar.
       continue;
     }
     if (name === "capacidad") {
-      await fillCapacidad(user, container, 1, 1);
+      await fillTodasLasCapacidades(user, container);
       continue;
     }
     if (name === "datos") {
@@ -60,6 +85,31 @@ async function uploadFiles(
     const input = container.querySelector<HTMLInputElement>(`#file-${name}`);
     if (!input) throw new Error(`missing input for ${name}`);
     await user.upload(input, csvFile(name));
+  }
+}
+
+/** Lee un File generado por el form: jsdom no implementa `File.text()`. */
+function leerCsv(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(file);
+  });
+}
+
+/** Completa todas las capacidades visibles: el archivo sólo se arma cuando no
+ *  falta ninguna, y cada día aporta sus tres turnos. */
+async function fillTodasLasCapacidades(
+  user: ReturnType<typeof userEvent.setup>,
+  container: HTMLElement,
+  value = "100",
+) {
+  const inputs = container.querySelectorAll<HTMLInputElement>('[data-testid^="capacidad-row-"] input');
+  if (inputs.length === 0) throw new Error("no hay filas de capacidad para completar");
+  for (const input of inputs) {
+    await user.clear(input);
+    await user.type(input, value);
   }
 }
 
@@ -102,7 +152,8 @@ async function selectDia(user: ReturnType<typeof userEvent.setup>, container: HT
   await user.click(cell);
 }
 
-/** Marca un turno para el día (id calculado, no día del mes) indicado en "turnos_dias". */
+/** Invierte un turno del día (id calculado, no día del mes) en "turnos_dias".
+ *  Ojo: los días nuevos vienen con los tres marcados, así que esto los apaga. */
 async function selectTurno(
   user: ReturnType<typeof userEvent.setup>,
   container: HTMLElement,
@@ -251,11 +302,70 @@ describe("FileUploadForm", () => {
       container.querySelector('[data-testid="turno-row-1"]')!.querySelectorAll("button"),
     ).find((b) => b.textContent === "Mañana")!;
 
-    expect(mananaButton).toHaveAttribute("aria-pressed", "false");
-    await user.click(mananaButton);
+    // Un día nuevo trae los tres turnos marcados; el usuario saca los que no van.
     expect(mananaButton).toHaveAttribute("aria-pressed", "true");
     await user.click(mananaButton);
     expect(mananaButton).toHaveAttribute("aria-pressed", "false");
+    await user.click(mananaButton);
+    expect(mananaButton).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("«Aplicar» copia la capacidad por defecto a todos los turnos elegidos", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<FileUploadForm onCaseCreated={vi.fn()} />);
+    await goToCaseSubstep(user, container);
+
+    // Sin días elegidos no hay turnos, así que no hay nada que aplicar.
+    expect(container.querySelector("#capacidad-default")).not.toBeInTheDocument();
+
+    // Dos días -> tres turnos cada uno, seis capacidades. Se saca una para
+    // comprobar que "Aplicar" sólo toca los turnos que quedaron marcados.
+    await selectDia(user, container, 1);
+    await selectDia(user, container, 3);
+    await selectTurno(user, container, 3, "Mediodía");
+
+    const aplicar = screen.getByRole("button", { name: /^aplicar$/i });
+    expect(aplicar).toBeDisabled();
+
+    await user.type(container.querySelector<HTMLInputElement>("#capacidad-default")!, "2400");
+    await user.click(aplicar);
+
+    const pares = ["1-1", "1-2", "1-3", "3-1", "3-3"];
+    const valores = () =>
+      pares.map(
+        (par) =>
+          container.querySelector<HTMLInputElement>(`[data-testid="capacidad-row-${par}"] input`)!.value,
+      );
+    expect(valores()).toEqual(["2400", "2400", "2400", "2400", "2400"]);
+    expect(container.querySelector('[data-testid="capacidad-row-3-2"]')).not.toBeInTheDocument();
+
+    // Y después se corrige sólo el que difiere, sin perder los demás.
+    await fillCapacidad(user, container, 1, 3, "1800");
+    expect(valores()).toEqual(["2400", "2400", "1800", "2400", "2400"]);
+  });
+
+  it("la capacidad aplicada llega al CSV que se manda", async () => {
+    const user = userEvent.setup();
+    mockFetch(
+      () =>
+        new Response(JSON.stringify({ case_id: "abc123", created_at: "x", files_received: REQUIRED_FILES }), {
+          status: 201,
+        }),
+    );
+
+    const { container } = render(<FileUploadForm onCaseCreated={vi.fn()} />);
+    await goToCaseSubstep(user, container);
+    // Deja el día 1 con sus tres turnos en 100 y después los pisa con 2400.
+    await uploadFiles(user, container, CASE_FILES);
+    await user.type(container.querySelector<HTMLInputElement>("#capacidad-default")!, "2400");
+    await user.click(screen.getByRole("button", { name: /^aplicar$/i }));
+    await clickContinuar(user);
+
+    const [, options] = vi.mocked(fetch).mock.calls.find(([input]) => input === "/api/cases")!;
+    const enviado = (options!.body as FormData).get("capacidad") as File;
+    expect(await leerCsv(enviado)).toBe(
+      "id_dia,id_turno,capacidad\n1,1,2400\n1,2,2400\n1,3,2400\n",
+    );
   });
 
   it("submits the case and calls onCaseCreated on success", async () => {
@@ -364,4 +474,114 @@ describe("FileUploadForm", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/failed to fetch/i);
   });
+  // --- Memoria de la app: los CSV que quedan como default para la próxima vez ---
+
+  it("precarga el default guardado en vez del ejemplo de fábrica", async () => {
+    mockFetch(
+      () => {
+        throw new Error("unexpected fetch call in this test");
+      },
+      { unidades_curriculares: "unidad_curricular,codigo\nFisica 3,1153\n" },
+    );
+
+    const { container } = render(<FileUploadForm onCaseCreated={vi.fn()} />);
+
+    const row = await waitFor(() => {
+      const el = container.querySelector<HTMLElement>("#file-unidades_curriculares")?.closest("li");
+      if (!el?.textContent?.includes("unidades_curriculares.csv")) throw new Error("todavía no");
+      return el;
+    });
+    // El default guardado no se ve en la fila (no hay chapita ni botón); lo que
+    // lo demuestra es que el de fábrica no se pidió para ese archivo.
+    const ejemplos = vi.mocked(fetch).mock.calls.map(([i]) => String(i));
+    expect(ejemplos).not.toContain("/ejemplos_csv/unidades_curriculares.csv");
+    expect(ejemplos).toContain("/ejemplos_csv/turnos.csv");
+  });
+
+  it("precarga un CSV del paso 2 si tiene default, y así deja de pedirlo", async () => {
+    mockFetch(
+      () => {
+        throw new Error("unexpected fetch call in this test");
+      },
+      { inscriptos: "uc,inscriptos\n1153,100\n" },
+    );
+
+    const { container } = render(<FileUploadForm onCaseCreated={vi.fn()} />);
+    const user = userEvent.setup();
+    await goToOverlapSubstep(user);
+
+    await waitFor(() => {
+      const row = container.querySelector<HTMLElement>("#file-inscriptos")?.closest("li");
+      expect(row).toHaveTextContent("inscriptos.csv");
+    });
+  });
+
+  it("guarda como default el CSV que el usuario cambió, recién al crearse el caso", async () => {
+    const user = userEvent.setup();
+    const guardados: string[] = [];
+    mockFetch((input) => {
+      const url = String(input);
+      if (url.startsWith("/api/defaults/")) {
+        guardados.push(url.slice("/api/defaults/".length));
+        return new Response(JSON.stringify({ nombre: "x", origen: "x.csv", guardado_en: "", bytes: 1 }), {
+          status: 200,
+        });
+      }
+      return new Response(
+        JSON.stringify({ case_id: "abc123", created_at: "2026-09-20T00:00:00Z", files_received: REQUIRED_FILES }),
+        { status: 201 },
+      );
+    });
+
+    const { container } = render(<FileUploadForm onCaseCreated={vi.fn()} />);
+    // Reemplaza un CSV de referencia precargado por uno propio.
+    await waitFor(() => expect(container.querySelector("#file-carreras")).toBeTruthy());
+    await user.upload(container.querySelector<HTMLInputElement>("#file-carreras")!, csvFile("carreras"));
+
+    await goToCaseSubstep(user, container);
+    // Todavía no se guardó nada: el caso no existe hasta el submit final.
+    expect(guardados).toEqual([]);
+
+    await uploadFiles(user, container, CASE_FILES);
+    await clickContinuar(user);
+
+    await waitFor(() => expect(guardados).toContain("carreras"));
+    // Se guardan los que el usuario eligió a mano: el de referencia que
+    // reemplazó y los seis del paso 2, que siempre los sube él.
+    expect([...guardados].sort()).toEqual([...SUBSTEP2_FILES, "carreras"].sort());
+    // Los de referencia que quedaron precargados no se vuelven a guardar.
+    expect(guardados).not.toContain("turnos");
+    expect(guardados).not.toContain("semestres");
+    expect(guardados).not.toContain("unidades_curriculares");
+  });
+
+  it("no guarda ningún default si el caso fue rechazado", async () => {
+    const user = userEvent.setup();
+    const guardados: string[] = [];
+    mockFetch((input) => {
+      const url = String(input);
+      if (url.startsWith("/api/defaults/")) {
+        guardados.push(url);
+        return new Response("{}", { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({
+          error: "schema_validation_failed",
+          details: [{ file: "datos", issue: "falta la columna 'alta_co'" }],
+        }),
+        { status: 422 },
+      );
+    });
+
+    const { container } = render(<FileUploadForm onCaseCreated={vi.fn()} />);
+    await waitFor(() => expect(container.querySelector("#file-carreras")).toBeTruthy());
+    await user.upload(container.querySelector<HTMLInputElement>("#file-carreras")!, csvFile("carreras"));
+    await goToCaseSubstep(user, container);
+    await uploadFiles(user, container, CASE_FILES);
+    await clickContinuar(user);
+
+    await screen.findByText(/falta la columna/i);
+    expect(guardados).toEqual([]);
+  });
+
 });
