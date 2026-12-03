@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { REQUIRED_FILES } from "../../api/types";
@@ -491,11 +491,8 @@ describe("FileUploadForm", () => {
       if (!el?.textContent?.includes("unidades_curriculares.csv")) throw new Error("todavía no");
       return el;
     });
-    // Que esté «Volver al original» es lo que marca que hay un default guardado:
-    // la chapita que lo decía partía la fila en dos y se sacó.
-    expect(within(row).getByRole("button", { name: /volver al original/i })).toBeInTheDocument();
-    expect(row.querySelector("button")).toBeTruthy();
-    // El de fábrica no se pidió para ese archivo.
+    // El default guardado no se ve en la fila (no hay chapita ni botón); lo que
+    // lo demuestra es que el de fábrica no se pidió para ese archivo.
     const ejemplos = vi.mocked(fetch).mock.calls.map(([i]) => String(i));
     expect(ejemplos).not.toContain("/ejemplos_csv/unidades_curriculares.csv");
     expect(ejemplos).toContain("/ejemplos_csv/turnos.csv");
@@ -587,29 +584,4 @@ describe("FileUploadForm", () => {
     expect(guardados).toEqual([]);
   });
 
-  it("«Volver al original» olvida el default y recupera el de fábrica", async () => {
-    const user = userEvent.setup();
-    const borrados: string[] = [];
-    mockFetch(
-      (input) => {
-        borrados.push(String(input));
-        return new Response(null, { status: 204 });
-      },
-      { carreras: "codigo,nombre\nA,Ingenieria\n" },
-    );
-
-    const { container } = render(<FileUploadForm onCaseCreated={vi.fn()} />);
-    const row = await waitFor(() => {
-      const el = container.querySelector<HTMLElement>("#file-carreras")?.closest("li");
-      if (!el?.textContent?.includes("Volver al original")) throw new Error("todavía no");
-      return el;
-    });
-
-    await user.click(within(row).getByRole("button", { name: /volver al original/i }));
-
-    await waitFor(() => expect(borrados).toContain("/api/defaults/carreras"));
-    await waitFor(() =>
-      expect(within(row).queryByRole("button", { name: /volver al original/i })).not.toBeInTheDocument(),
-    );
-  });
 });

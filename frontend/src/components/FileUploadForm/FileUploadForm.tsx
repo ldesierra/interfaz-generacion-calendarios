@@ -3,15 +3,12 @@ import { CheckCircle2, Circle } from "lucide-react";
 import {
   createCase,
   fetchDefaultFile,
-  forgetDefault,
-  listDefaults,
   saveDefault,
   SchemaValidationApiError,
 } from "../../api/client";
 import {
   REMEMBERED_FILES,
   REQUIRED_FILES,
-  type DefaultItem,
   type RememberedFileName,
   type RequiredFileName,
 } from "../../api/types";
@@ -101,8 +98,6 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
   const [capacidadDefault, setCapacidadDefault] = useState("");
   const [facCp, setFacCp] = useState("");
   const [altaCo, setAltaCo] = useState("");
-  // Qué CSV tiene un default guardado por el usuario, y con qué archivo.
-  const [defaults, setDefaults] = useState<Partial<Record<RememberedFileName, DefaultItem>>>({});
   // Los que el usuario eligió a mano en esta sesión: al crear el caso pasan
   // a ser el default, pisando el anterior.
   const [elegidos, setElegidos] = useState<Set<RememberedFileName>>(new Set());
@@ -133,15 +128,6 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
       }
     }
 
-    listDefaults()
-      .then(({ guardados }) => {
-        if (cancelled) return;
-        setDefaults(Object.fromEntries(guardados.map((d) => [d.nombre, d])));
-      })
-      .catch(() => {
-        // La lista es informativa: sin ella los archivos igual se precargan.
-      });
-
     Promise.all(REMEMBERED_FILES.map(precargar)).then((entries) => {
       if (cancelled) return;
       const cargados = entries.filter((e): e is readonly [RequiredFileName, File] => e !== null);
@@ -152,35 +138,6 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
       cancelled = true;
     };
   }, []);
-
-  /** Vuelve a usarse el CSV de fábrica para este archivo. */
-  async function handleOlvidarDefault(name: RememberedFileName) {
-    await forgetDefault(name);
-    setDefaults((prev) => {
-      const { [name]: _quitado, ...rest } = prev;
-      return rest;
-    });
-    setElegidos((prev) => {
-      const next = new Set(prev);
-      next.delete(name);
-      return next;
-    });
-    setFiles((prev) => {
-      const { [name]: _quitado, ...rest } = prev;
-      return rest as FileMap;
-    });
-    if (REFERENCE_FILES.includes(name)) {
-      try {
-        const response = await fetch(`/ejemplos_csv/${name}.csv`);
-        if (response.ok) {
-          const blob = await response.blob();
-          setFiles((prev) => ({ ...prev, [name]: new File([blob], `${name}.csv`, { type: "text/csv" }) }));
-        }
-      } catch {
-        // Queda vacío y el usuario lo sube a mano.
-      }
-    }
-  }
 
   const sortedDias = useMemo(() => {
     const sorted = [...selectedDias].sort((a, b) => a.getTime() - b.getTime());
@@ -433,7 +390,6 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
         {visibleFiles.flatMap((name) => {
           const file = files[name];
           const error = fieldErrors[name];
-          const guardado = esRecordable(name) ? defaults[name] : undefined;
 
           if (name === "dias") {
             return (
@@ -681,20 +637,6 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
               <span className="min-w-0 flex-1 truncate text-muted-foreground">
                 {file ? file.name : "sin archivo"}
               </span>
-              {guardado && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="shrink-0"
-                  // La chapita "default guardado" ocupaba demasiado en la fila;
-                  // que el botón esté ya dice que hay uno, y el title da el detalle.
-                  title={`Guardado el ${guardado.guardado_en.slice(0, 10)} desde ${guardado.origen}`}
-                  onClick={() => handleOlvidarDefault(guardado.nombre)}
-                >
-                  Volver al original
-                </Button>
-              )}
               {file && !SUBSTEP2_FILES.includes(name) && (
                 <Button
                   type="button"
