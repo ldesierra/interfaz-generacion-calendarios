@@ -35,20 +35,20 @@ const FLUJOS: Flujo[] = [
 export function HomePage() {
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-muted/30 px-4 py-16">
-      <div className="flex w-full max-w-2xl flex-col gap-8">
+      <div className="flex w-full max-w-2xl flex-col gap-16">
         <header className="flex flex-col items-center gap-2 text-center">
-          <h1 className="text-3xl font-semibold tracking-tight">Calendario de evaluaciones</h1>
+          <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">Calendario de evaluaciones</h1>
           <p className="text-sm text-muted-foreground">Facultad de Ingeniería · Universidad de la República</p>
         </header>
 
-        {/* Una sola tarjeta con filas divididas, en vez de tres botones sueltos:
-            cada fila dice qué hace el flujo, que antes había que adivinar. */}
-        <nav className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+        {/* Una tarjeta por flujo, separadas: cada una dice qué hace, que con los
+            tres botones sueltos de antes había que adivinar. */}
+        <nav className="flex flex-col gap-3">
           {FLUJOS.map(({ to, icon: Icon, titulo, descripcion }) => (
             <Link
               key={to}
               to={to}
-              className="group flex items-center gap-4 px-5 py-4 transition-colors hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+              className="group flex items-center gap-4 rounded-xl border border-border bg-card px-5 py-4 shadow-sm transition-all hover:border-primary/40 hover:shadow-md focus-visible:border-primary/40"
             >
               <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
                 <Icon className="size-5" aria-hidden="true" />

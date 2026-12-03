@@ -14,11 +14,12 @@
   --card-foreground: oklch(0.145 0 0);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.145 0 0);
-  /* Azul institucional. Era oklch(0.205 0 0), gris casi negro: toda la paleta
+  /* Naranja de marca. Era oklch(0.205 0 0), gris casi negro: toda la paleta
      tenía croma 0 y la app no tenía color de marca. Contraste contra
-     --primary-foreground: 7.22:1 (AA de sobra). Para cambiarlo de tono alcanza
-     con mover el hue 255 acá y en .dark, y volver a medir el contraste. */
-  --primary: oklch(0.45 0.15 255);
+     --primary-foreground: 4.97:1, que pasa AA (4.5) pero sin mucho margen: si
+     se sube la luminosidad deja de pasar (a L=0.58 ya da 4.38). Para cambiar
+     el tono, mover el hue 45 acá y en .dark, y volver a medir. */
+  --primary: oklch(0.55 0.16 45);
   --primary-foreground: oklch(0.985 0 0);
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
@@ -35,7 +36,7 @@
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   /* El foco toma el color de marca: es donde más se nota y no agrega ruido. */
-  --ring: oklch(0.45 0.15 255);
+  --ring: oklch(0.55 0.16 45);
 }
 
 .dark {
@@ -45,10 +46,11 @@
   --card-foreground: oklch(0.985 0 0);
   --popover: oklch(0.205 0 0);
   --popover-foreground: oklch(0.985 0 0);
-  /* En oscuro el azul se aclara y el texto encima queda oscuro, como ya hacía
-     el gris que estaba acá. Contraste 6.69:1 contra el texto, 7.39:1 contra el
-     fondo. */
-  --primary: oklch(0.7 0.14 255);
+  /* En oscuro el naranja se aclara y el texto encima queda oscuro, como ya
+     hacía el gris que estaba acá. Contraste 7.65:1 contra el texto, 8.46:1
+     contra el fondo. Se mantiene el hue 45 y no 55 para alejarlo del ámbar de
+     --warning (hue 70), que si no se confunden. */
+  --primary: oklch(0.75 0.15 45);
   --primary-foreground: oklch(0.205 0 0);
   --secondary: oklch(0.269 0 0);
   --secondary-foreground: oklch(0.985 0 0);
@@ -64,7 +66,7 @@
   --success-foreground: oklch(0.985 0 0);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.7 0.14 255);
+  --ring: oklch(0.75 0.15 45);
 }
 
 @theme inline {
