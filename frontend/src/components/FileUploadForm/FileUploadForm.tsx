@@ -271,6 +271,19 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
   function handleDiasChange(dates: Date[]) {
     setSelectedDias(dates);
     setFieldErrors((prev) => ({ ...prev, dias: undefined }));
+
+    // Un día recién elegido arranca con los tres turnos marcados: es el caso
+    // normal, y destildar los pocos que no van cuesta menos que tildar 3 por
+    // día (con 23 días son 69 clicks). Los días que ya estaban conservan lo
+    // que el usuario haya elegido, incluso si no dejó ninguno — por eso
+    // `toggleTurno` guarda un Set vacío en vez de borrar la entrada.
+    const conTurnos = new Map<number, Set<TurnoId>>();
+    for (const date of dates) {
+      const key = date.getTime();
+      const previo = turnoSelections.get(key);
+      conTurnos.set(key, new Set(previo ?? TURNOS.map((t) => t.id)));
+    }
+    setTurnoSelections(conTurnos);
     if (dates.length === 0) {
       setFiles((prev) => {
         const { dias: _dias, ...rest } = prev;
@@ -279,8 +292,8 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
     } else {
       setFiles((prev) => ({ ...prev, dias: new File([diasToCsv(dates)], "dias.csv", { type: "text/csv" }) }));
     }
-    updateTurnosDiasFile(dates, turnoSelections);
-    updateCapacidadFile(dates, turnoSelections, capacidades);
+    updateTurnosDiasFile(dates, conTurnos);
+    updateCapacidadFile(dates, conTurnos, capacidades);
   }
 
   function toggleTurno(date: Date, turnoId: TurnoId) {
@@ -288,9 +301,10 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
     const current = new Set(turnoSelections.get(key));
     if (current.has(turnoId)) current.delete(turnoId);
     else current.add(turnoId);
+    // Se guarda el Set aunque quede vacío: "el usuario sacó los tres" tiene que
+    // distinguirse de "este día es nuevo", que es lo que mira `handleDiasChange`.
     const next = new Map(turnoSelections);
-    if (current.size === 0) next.delete(key);
-    else next.set(key, current);
+    next.set(key, current);
 
     setTurnoSelections(next);
     updateTurnosDiasFile(selectedDias, next);
@@ -648,10 +662,14 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
               key={name}
               data-testid={`file-row-${name}`}
               className={cn(
-                "flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border px-3 py-2 text-sm",
+                "flex flex-col gap-1 rounded-md border px-3 py-2 text-sm",
                 error ? "border-destructive/40 bg-destructive/5" : "border-border",
               )}
             >
+              {/* Una sola línea, sin `flex-wrap`: con el nombre del archivo más
+                  "Volver al original" + "Ver archivo" + "Elegir archivo" la fila
+                  se partía en dos. El que cede es el nombre, que trunca. */}
+              <div className="flex items-center gap-x-3">
               {error ? (
                 <Circle className="size-4 shrink-0 text-destructive" aria-hidden="true" />
               ) : file ? (
@@ -664,18 +682,14 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
                 {file ? file.name : "sin archivo"}
               </span>
               {guardado && (
-                <span
-                  className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
-                  title={`Guardado el ${guardado.guardado_en.slice(0, 10)} desde ${guardado.origen}`}
-                >
-                  default guardado
-                </span>
-              )}
-              {guardado && (
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
+                  className="shrink-0"
+                  // La chapita "default guardado" ocupaba demasiado en la fila;
+                  // que el botón esté ya dice que hay uno, y el title da el detalle.
+                  title={`Guardado el ${guardado.guardado_en.slice(0, 10)} desde ${guardado.origen}`}
                   onClick={() => handleOlvidarDefault(guardado.nombre)}
                 >
                   Volver al original
@@ -686,6 +700,7 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
                   type="button"
                   variant="ghost"
                   size="sm"
+                  className="shrink-0"
                   onClick={() => handleViewFile(file)}
                 >
                   Ver archivo
@@ -700,12 +715,16 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
               />
               <Label
                 htmlFor={inputId}
-                className={cn(buttonVariants({ variant: "outline", size: "sm" }), "cursor-pointer")}
+                className={cn(
+                  buttonVariants({ variant: "outline", size: "sm" }),
+                  "shrink-0 cursor-pointer",
+                )}
               >
                 Elegir archivo
               </Label>
+              </div>
               {error && (
-                <p className="w-full text-xs text-destructive" role="alert">
+                <p className="text-xs text-destructive" role="alert">
                   {error}
                 </p>
               )}

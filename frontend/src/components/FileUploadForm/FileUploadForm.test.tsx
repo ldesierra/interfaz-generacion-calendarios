@@ -71,11 +71,11 @@ async function uploadFiles(
       continue;
     }
     if (name === "turnos_dias") {
-      await selectTurno(user, container, 1, "Mañana");
+      // Un día elegido ya trae los tres turnos marcados; no hay nada que tocar.
       continue;
     }
     if (name === "capacidad") {
-      await fillCapacidad(user, container, 1, 1);
+      await fillTodasLasCapacidades(user, container);
       continue;
     }
     if (name === "datos") {
@@ -96,6 +96,21 @@ function leerCsv(file: File): Promise<string> {
     reader.onerror = () => reject(reader.error);
     reader.readAsText(file);
   });
+}
+
+/** Completa todas las capacidades visibles: el archivo sólo se arma cuando no
+ *  falta ninguna, y cada día aporta sus tres turnos. */
+async function fillTodasLasCapacidades(
+  user: ReturnType<typeof userEvent.setup>,
+  container: HTMLElement,
+  value = "100",
+) {
+  const inputs = container.querySelectorAll<HTMLInputElement>('[data-testid^="capacidad-row-"] input');
+  if (inputs.length === 0) throw new Error("no hay filas de capacidad para completar");
+  for (const input of inputs) {
+    await user.clear(input);
+    await user.type(input, value);
+  }
 }
 
 /** Completa la capacidad del par (día, turno) indicado en "capacidad". */
@@ -137,7 +152,8 @@ async function selectDia(user: ReturnType<typeof userEvent.setup>, container: HT
   await user.click(cell);
 }
 
-/** Marca un turno para el día (id calculado, no día del mes) indicado en "turnos_dias". */
+/** Invierte un turno del día (id calculado, no día del mes) en "turnos_dias".
+ *  Ojo: los días nuevos vienen con los tres marcados, así que esto los apaga. */
 async function selectTurno(
   user: ReturnType<typeof userEvent.setup>,
   container: HTMLElement,
@@ -286,11 +302,12 @@ describe("FileUploadForm", () => {
       container.querySelector('[data-testid="turno-row-1"]')!.querySelectorAll("button"),
     ).find((b) => b.textContent === "Mañana")!;
 
-    expect(mananaButton).toHaveAttribute("aria-pressed", "false");
-    await user.click(mananaButton);
+    // Un día nuevo trae los tres turnos marcados; el usuario saca los que no van.
     expect(mananaButton).toHaveAttribute("aria-pressed", "true");
     await user.click(mananaButton);
     expect(mananaButton).toHaveAttribute("aria-pressed", "false");
+    await user.click(mananaButton);
+    expect(mananaButton).toHaveAttribute("aria-pressed", "true");
   });
 
   it("«Aplicar» copia la capacidad por defecto a todos los turnos elegidos", async () => {
@@ -298,14 +315,14 @@ describe("FileUploadForm", () => {
     const { container } = render(<FileUploadForm onCaseCreated={vi.fn()} />);
     await goToCaseSubstep(user, container);
 
-    // Sin turnos elegidos no hay nada que aplicar, así que el campo no está.
+    // Sin días elegidos no hay turnos, así que no hay nada que aplicar.
     expect(container.querySelector("#capacidad-default")).not.toBeInTheDocument();
 
+    // Dos días -> tres turnos cada uno, seis capacidades. Se saca una para
+    // comprobar que "Aplicar" sólo toca los turnos que quedaron marcados.
     await selectDia(user, container, 1);
     await selectDia(user, container, 3);
-    await selectTurno(user, container, 1, "Mañana");
-    await selectTurno(user, container, 1, "Tarde");
-    await selectTurno(user, container, 3, "Mañana");
+    await selectTurno(user, container, 3, "Mediodía");
 
     const aplicar = screen.getByRole("button", { name: /^aplicar$/i });
     expect(aplicar).toBeDisabled();
@@ -313,16 +330,18 @@ describe("FileUploadForm", () => {
     await user.type(container.querySelector<HTMLInputElement>("#capacidad-default")!, "2400");
     await user.click(aplicar);
 
+    const pares = ["1-1", "1-2", "1-3", "3-1", "3-3"];
     const valores = () =>
-      ["1-1", "1-3", "3-1"].map(
+      pares.map(
         (par) =>
           container.querySelector<HTMLInputElement>(`[data-testid="capacidad-row-${par}"] input`)!.value,
       );
-    expect(valores()).toEqual(["2400", "2400", "2400"]);
+    expect(valores()).toEqual(["2400", "2400", "2400", "2400", "2400"]);
+    expect(container.querySelector('[data-testid="capacidad-row-3-2"]')).not.toBeInTheDocument();
 
     // Y después se corrige sólo el que difiere, sin perder los demás.
     await fillCapacidad(user, container, 1, 3, "1800");
-    expect(valores()).toEqual(["2400", "1800", "2400"]);
+    expect(valores()).toEqual(["2400", "2400", "1800", "2400", "2400"]);
   });
 
   it("la capacidad aplicada llega al CSV que se manda", async () => {
@@ -336,16 +355,17 @@ describe("FileUploadForm", () => {
 
     const { container } = render(<FileUploadForm onCaseCreated={vi.fn()} />);
     await goToCaseSubstep(user, container);
-    // Deja el día 1 con turno Mañana en 100, y le suma Tarde sin capacidad.
+    // Deja el día 1 con sus tres turnos en 100 y después los pisa con 2400.
     await uploadFiles(user, container, CASE_FILES);
-    await selectTurno(user, container, 1, "Tarde");
     await user.type(container.querySelector<HTMLInputElement>("#capacidad-default")!, "2400");
     await user.click(screen.getByRole("button", { name: /^aplicar$/i }));
     await clickContinuar(user);
 
     const [, options] = vi.mocked(fetch).mock.calls.find(([input]) => input === "/api/cases")!;
     const enviado = (options!.body as FormData).get("capacidad") as File;
-    expect(await leerCsv(enviado)).toBe("id_dia,id_turno,capacidad\n1,1,2400\n1,3,2400\n");
+    expect(await leerCsv(enviado)).toBe(
+      "id_dia,id_turno,capacidad\n1,1,2400\n1,2,2400\n1,3,2400\n",
+    );
   });
 
   it("submits the case and calls onCaseCreated on success", async () => {
@@ -471,8 +491,9 @@ describe("FileUploadForm", () => {
       if (!el?.textContent?.includes("unidades_curriculares.csv")) throw new Error("todavía no");
       return el;
     });
-    // Se avisa que viene de un default guardado y se ofrece volver al original.
-    expect(row).toHaveTextContent(/default guardado/i);
+    // Que esté «Volver al original» es lo que marca que hay un default guardado:
+    // la chapita que lo decía partía la fila en dos y se sacó.
+    expect(within(row).getByRole("button", { name: /volver al original/i })).toBeInTheDocument();
     expect(row.querySelector("button")).toBeTruthy();
     // El de fábrica no se pidió para ese archivo.
     const ejemplos = vi.mocked(fetch).mock.calls.map(([i]) => String(i));
@@ -580,13 +601,15 @@ describe("FileUploadForm", () => {
     const { container } = render(<FileUploadForm onCaseCreated={vi.fn()} />);
     const row = await waitFor(() => {
       const el = container.querySelector<HTMLElement>("#file-carreras")?.closest("li");
-      if (!el?.textContent?.includes("default guardado")) throw new Error("todavía no");
+      if (!el?.textContent?.includes("Volver al original")) throw new Error("todavía no");
       return el;
     });
 
     await user.click(within(row).getByRole("button", { name: /volver al original/i }));
 
     await waitFor(() => expect(borrados).toContain("/api/defaults/carreras"));
-    await waitFor(() => expect(row).not.toHaveTextContent(/default guardado/i));
+    await waitFor(() =>
+      expect(within(row).queryByRole("button", { name: /volver al original/i })).not.toBeInTheDocument(),
+    );
   });
 });

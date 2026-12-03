@@ -1,4 +1,8 @@
 @import "tailwindcss";
+/* Inter servida desde node_modules, no desde el CDN de Google: la app se
+   despliega en una facultad y no tiene por qué pedirle una fuente a un tercero
+   en cada carga, ni dejar de verse bien sin internet. */
+@import "@fontsource-variable/inter";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -10,7 +14,11 @@
   --card-foreground: oklch(0.145 0 0);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
+  /* Azul institucional. Era oklch(0.205 0 0), gris casi negro: toda la paleta
+     tenía croma 0 y la app no tenía color de marca. Contraste contra
+     --primary-foreground: 7.22:1 (AA de sobra). Para cambiarlo de tono alcanza
+     con mover el hue 255 acá y en .dark, y volver a medir el contraste. */
+  --primary: oklch(0.45 0.15 255);
   --primary-foreground: oklch(0.985 0 0);
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
@@ -26,7 +34,8 @@
   --success-foreground: oklch(0.985 0 0);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  /* El foco toma el color de marca: es donde más se nota y no agrega ruido. */
+  --ring: oklch(0.45 0.15 255);
 }
 
 .dark {
@@ -36,7 +45,10 @@
   --card-foreground: oklch(0.985 0 0);
   --popover: oklch(0.205 0 0);
   --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
+  /* En oscuro el azul se aclara y el texto encima queda oscuro, como ya hacía
+     el gris que estaba acá. Contraste 6.69:1 contra el texto, 7.39:1 contra el
+     fondo. */
+  --primary: oklch(0.7 0.14 255);
   --primary-foreground: oklch(0.205 0 0);
   --secondary: oklch(0.269 0 0);
   --secondary-foreground: oklch(0.985 0 0);
@@ -52,10 +64,11 @@
   --success-foreground: oklch(0.985 0 0);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  --ring: oklch(0.7 0.14 255);
 }
 
 @theme inline {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -90,6 +103,12 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+  /* Los títulos quedaban anchos con Inter; -0.01em los compacta sin tocar el
+     tamaño, que es lo que los hace ver dibujados y no por defecto. */
+  h1,
+  h2 {
+    letter-spacing: -0.01em;
   }
 }
