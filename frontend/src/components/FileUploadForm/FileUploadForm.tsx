@@ -623,13 +623,13 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
               )}
             >
               {/* Una sola línea, sin `flex-wrap`: con el nombre del archivo más
-                  "Volver al original" + "Ver archivo" + "Elegir archivo" la fila
-                  se partía en dos. El que cede es el nombre, que trunca. */}
+                  "Ver archivo" y "Elegir archivo" la fila se partía en dos. El
+                  que cede es el nombre, que trunca. */}
               <div className="flex items-center gap-x-3">
               {error ? (
                 <Circle className="size-4 shrink-0 text-destructive" aria-hidden="true" />
               ) : file ? (
-                <CheckCircle2 className="size-4 shrink-0 text-success" aria-hidden="true" />
+                <CheckCircle2 className="size-4 shrink-0 text-primary" aria-hidden="true" />
               ) : (
                 <Circle className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               )}

@@ -59,7 +59,7 @@ export function CalendarioUpload({ onContinue }: CalendarioUploadProps) {
         {error ? (
           <Circle className="size-4 shrink-0 text-destructive" aria-hidden="true" />
         ) : calendario ? (
-          <CheckCircle2 className="size-4 shrink-0 text-success" aria-hidden="true" />
+          <CheckCircle2 className="size-4 shrink-0 text-primary" aria-hidden="true" />
         ) : (
           <Circle className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         )}
