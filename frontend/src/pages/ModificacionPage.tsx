@@ -152,9 +152,13 @@ export function ModificacionPage() {
           </p>
         </header>
 
-        <ol className="flex flex-wrap items-center justify-center gap-2 text-xs font-medium text-muted-foreground">
+        {/* `md:flex-nowrap`: los seis pasos entran en una línea a partir de 768px
+            (el ancho de la columna es 672px y el renglón mide ~610px), así que
+            "Resultado" deja de caerse a un segundo renglón. Abajo de eso sigue
+            envolviendo, que en un teléfono es lo único que se puede hacer. */}
+        <ol className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 text-xs font-medium text-muted-foreground md:flex-nowrap">
           {STEPS.map((s, index) => (
-            <li key={s.kind} className="flex items-center gap-2">
+            <li key={s.kind} className="flex items-center gap-1.5">
               <span
                 className={cn(
                   "flex size-6 items-center justify-center rounded-full border text-[11px]",
@@ -167,8 +171,10 @@ export function ModificacionPage() {
               >
                 {index + 1}
               </span>
-              <span className={cn(index === currentIndex && "text-foreground")}>{s.label}</span>
-              {index < STEPS.length - 1 && <span className="mx-1 h-px w-4 bg-border" />}
+              <span className={cn("whitespace-nowrap", index === currentIndex && "text-foreground")}>
+                {s.label}
+              </span>
+              {index < STEPS.length - 1 && <span className="h-px w-3 shrink-0 bg-border" />}
             </li>
           ))}
         </ol>

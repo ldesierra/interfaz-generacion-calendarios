@@ -78,7 +78,7 @@ export function ValidacionPage() {
             <FileRow
               id="archivo-calendario"
               label="Calendario"
-              hint="la planilla del docente o un calendario exportado por la app"
+              hint="Calendario exportado"
               file={calendario}
               onChange={pick(setCalendario)}
             />
