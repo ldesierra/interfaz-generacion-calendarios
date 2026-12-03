@@ -6,6 +6,7 @@ import { CambioForm } from "../CambioForm/CambioForm";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
+import { InfoHint } from "../ui/info-hint";
 import { Modal } from "../ui/modal";
 
 interface CambiosStepProps {
@@ -109,21 +110,21 @@ export function CambiosStep({ caseId, codigosEnCalendario, changes, onChange, on
         </Button>
       </div>
 
-      <div className="flex flex-col gap-1 rounded-md border border-border px-3 py-2">
-        <label className="flex items-center gap-2 text-sm font-medium">
+      <div className="flex items-center gap-2 rounded-md border border-border px-3 py-2">
+        <label className="flex flex-1 items-center gap-2 text-sm font-medium">
           <Checkbox
             checked={tolerar}
             onChange={(e) => setTolerar(e.target.checked)}
           />
           Aplicación menos restrictiva
         </label>
-        <p className="text-xs text-muted-foreground">
+        <InfoHint label="Qué hace la aplicación menos restrictiva">
           Si el calendario vigente ya incumple alguna restricción del modelo (dos UCs del
           mismo semestre y carrera el mismo día, o dos con muchos estudiantes en común
           demasiado cerca), normalmente no se puede seguir. Marcando esto se aplican los
           cambios igual: el calendario nuevo mantiene lo que ya venía mal, pero las
           evaluaciones que ubique el modelo no agregan incumplimientos nuevos.
-        </p>
+        </InfoHint>
       </div>
 
       <div className="mb-6 flex justify-end">
