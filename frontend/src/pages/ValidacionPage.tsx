@@ -1,5 +1,4 @@
 import { useState, type ChangeEvent } from "react";
-import { Link } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, Copy } from "lucide-react";
 import { ApiError, validateCalendarUcs } from "../api/client";
 import type { UcCheckResult } from "../api/types";
@@ -61,12 +60,9 @@ export function ValidacionPage() {
   const listo = calendario !== null && ucs !== null;
 
   return (
-    <main className="min-h-screen bg-muted/30 px-4 py-10">
+    <main className="min-h-screen bg-muted/30 px-4 pb-10 pt-20">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-6">
         <header className="flex flex-col gap-1">
-          <Link to="/" className="text-sm text-muted-foreground hover:underline">
-            ← Volver
-          </Link>
           <h1 className="text-2xl font-semibold tracking-tight">Validación UC calendario</h1>
           <p className="text-sm text-muted-foreground">
             Comprueba qué evaluaciones del calendario no están en la lista de unidades

@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
 import {
   ApiError,
   deriveCase,
@@ -144,12 +143,9 @@ export function ModificacionPage() {
   );
 
   return (
-    <main className="min-h-screen bg-muted/30 px-4 py-10">
+    <main className="min-h-screen bg-muted/30 px-4 pb-10 pt-20">
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
         <header className="flex flex-col gap-1 text-center">
-          <Link to="/" className="text-xs text-muted-foreground hover:underline">
-            ← Volver al inicio
-          </Link>
           <h1 className="text-2xl font-semibold tracking-tight">Modificación de calendario existente</h1>
           <p className="text-sm text-muted-foreground">
             Cargá el calendario vigente y los datos base para ubicar cambios puntuales.

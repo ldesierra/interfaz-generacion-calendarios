@@ -1,4 +1,5 @@
 import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { BackHome } from "./components/BackHome";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { GeneracionPage } from "./pages/GeneracionPage";
 import { HomePage } from "./pages/HomePage";
@@ -8,6 +9,7 @@ import { ValidacionPage } from "./pages/ValidacionPage";
 function App() {
   return (
     <BrowserRouter>
+      <BackHome />
       <ThemeToggle />
       <Routes>
         <Route path="/" element={<HomePage />} />
