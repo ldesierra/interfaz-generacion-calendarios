@@ -16,6 +16,8 @@ import { Alert, AlertDescription } from "../ui/alert";
 import { Button, buttonVariants } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
+import { CsvSchemaHint } from "../ui/csv-schema-hint";
+import { InfoHint } from "../ui/info-hint";
 import { cn } from "../../lib/utils";
 import { computeDiaIds, diasToCsv } from "../../lib/dias";
 import { TURNOS, turnosDiasToCsv, type TurnoId } from "../../lib/turnosDias";
@@ -68,6 +70,19 @@ function esRecordable(name: RequiredFileName): name is RememberedFileName {
   return REMEMBERED.has(name);
 }
 
+// Los valores con los que arranca `datos.csv`. Son los de los casos reales de
+// `casos/` (fac_cp siempre 1; alta_co entre 40 y 60), así que sirven como
+// punto de partida y el usuario sólo los toca si su caso difiere.
+const FAC_CP_DEFAULT = "1";
+const ALTA_CO_DEFAULT = "50";
+
+function datosFile(facCp: string, altaCo: string): File {
+  // Las columnas siguen siendo fac_cp/alta_co: es el contrato del CSV que lee
+  // el backend (`case_validation.FILE_SCHEMAS`), más allá de cómo se llamen
+  // los campos en pantalla.
+  return new File([`fac_cp,alta_co\n${facCp},${altaCo}\n`], "datos.csv", { type: "text/csv" });
+}
+
 const CASE_FILES = REQUIRED_FILES.filter(
   (name) => !REFERENCE_FILES.includes(name) && !SUBSTEP2_FILES.includes(name),
 );
@@ -88,7 +103,13 @@ const SUBSTEPS: SubstepDef[] = [
 
 export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
   const [substepIndex, setSubstepIndex] = useState(0);
-  const [files, setFiles] = useState<FileMap>({});
+  // `datos` arranca armado con los valores por defecto: si quedara vacío hasta
+  // que el usuario tipee algo, el default sería sólo un número en pantalla y
+  // "Continuar" seguiría deshabilitado. La precarga de los demás CSV respeta
+  // lo que ya esté en `files`, así que no lo pisa.
+  const [files, setFiles] = useState<FileMap>(() => ({
+    datos: datosFile(FAC_CP_DEFAULT, ALTA_CO_DEFAULT),
+  }));
   const [selectedDias, setSelectedDias] = useState<Date[]>([]);
   const [turnoSelections, setTurnoSelections] = useState<Map<number, Set<TurnoId>>>(new Map());
   const [capacidades, setCapacidades] = useState<Map<number, Map<TurnoId, string>>>(new Map());
@@ -96,8 +117,8 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
   // backend: sólo evita tipear el mismo número N veces antes de corregir los pocos
   // que difieren.
   const [capacidadDefault, setCapacidadDefault] = useState("");
-  const [facCp, setFacCp] = useState("");
-  const [altaCo, setAltaCo] = useState("");
+  const [facCp, setFacCp] = useState(FAC_CP_DEFAULT);
+  const [altaCo, setAltaCo] = useState(ALTA_CO_DEFAULT);
   // Los que el usuario eligió a mano en esta sesión: al crear el caso pasan
   // a ser el default, pisando el anterior.
   const [elegidos, setElegidos] = useState<Set<RememberedFileName>>(new Set());
@@ -139,10 +160,15 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
     };
   }, []);
 
+  // `id` es el del modelo: salta cuando se saltean días del calendario, porque
+  // esa distancia es justamente lo que el solver mide (`time_value` en
+  // `solve.py`, con SEPARACION_MINIMA en esas unidades). `orden` es sólo para
+  // la pantalla: numera los días elegidos de corrido (1, 2, 3...), que es como
+  // el usuario los piensa. A los CSV sigue yendo `id`.
   const sortedDias = useMemo(() => {
     const sorted = [...selectedDias].sort((a, b) => a.getTime() - b.getTime());
     const ids = computeDiaIds(sorted);
-    return sorted.map((date, index) => ({ date, id: ids[index] }));
+    return sorted.map((date, index) => ({ date, id: ids[index], orden: index + 1 }));
   }, [selectedDias]);
 
   const isLastSubstep = substepIndex === SUBSTEPS.length - 1;
@@ -218,11 +244,7 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
       });
       return;
     }
-    const csv = `fac_cp,alta_co\n${facCpValue},${altaCoValue}\n`;
-    setFiles((prev) => ({
-      ...prev,
-      datos: new File([csv], "datos.csv", { type: "text/csv" }),
-    }));
+    setFiles((prev) => ({ ...prev, datos: datosFile(facCpValue, altaCoValue) }));
   }
 
   function handleDiasChange(dates: Date[]) {
@@ -428,7 +450,7 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
                 </div>
                 {sortedDias.length > 0 && (
                   <ul className="flex flex-col divide-y divide-border">
-                    {sortedDias.map(({ date, id }) => {
+                    {sortedDias.map(({ date, id, orden }) => {
                       const selected = turnoSelections.get(date.getTime()) ?? new Set<TurnoId>();
                       return (
                         <li
@@ -437,9 +459,12 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
                           className="flex flex-wrap items-center justify-between gap-2 py-2"
                         >
                           <span className="text-muted-foreground">
+                            {/* El número de día va primero y en negrita: es lo
+                                que se busca al escanear la lista. La fecha
+                                queda como referencia. */}
+                            <strong className="font-medium text-foreground">Día {orden}</strong>
+                            {" · "}
                             {date.toLocaleDateString("es-ES", { weekday: "short", day: "numeric", month: "short" })}
-                            {" · día "}
-                            {id}
                           </span>
                           <div className="flex gap-1.5">
                             {TURNOS.map((turno) => (
@@ -470,12 +495,17 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
           }
 
           if (name === "capacidad") {
-            const pairs: { date: Date; diaId: number; turno: (typeof TURNOS)[number] }[] = [];
-            sortedDias.forEach(({ date, id }) => {
+            const pairs: {
+              date: Date;
+              diaId: number;
+              orden: number;
+              turno: (typeof TURNOS)[number];
+            }[] = [];
+            sortedDias.forEach(({ date, id, orden }) => {
               const turnos = turnoSelections.get(date.getTime());
               if (!turnos) return;
               for (const turno of TURNOS) {
-                if (turnos.has(turno.id)) pairs.push({ date, diaId: id, turno });
+                if (turnos.has(turno.id)) pairs.push({ date, diaId: id, orden, turno });
               }
             });
 
@@ -529,7 +559,7 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
                 )}
                 {pairs.length > 0 && (
                   <ul className="flex flex-col divide-y divide-border">
-                    {pairs.map(({ date, diaId, turno }) => {
+                    {pairs.map(({ date, diaId, orden, turno }) => {
                       const value = capacidades.get(date.getTime())?.get(turno.id) ?? "";
                       return (
                         <li
@@ -538,9 +568,9 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
                           className="flex flex-wrap items-center justify-between gap-2 py-2"
                         >
                           <span className="text-muted-foreground">
+                            <strong className="font-medium text-foreground">Día {orden}</strong>
+                            {" · "}
                             {date.toLocaleDateString("es-ES", { weekday: "short", day: "numeric", month: "short" })}
-                            {" · día "}
-                            {diaId}
                             {" · "}
                             {turno.label}
                           </span>
@@ -552,7 +582,7 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
                             className="w-28"
                             value={value}
                             onChange={(event) => handleCapacidadChange(date, turno.id, event.target.value)}
-                            aria-label={`Capacidad día ${diaId} ${turno.label}`}
+                            aria-label={`Capacidad día ${orden} ${turno.label}`}
                           />
                         </li>
                       );
@@ -576,10 +606,13 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
                 className="flex flex-col gap-2 rounded-md border border-border px-3 py-2 text-sm"
               >
                 <span className="font-normal">{LABELS.datos}</span>
-                <div className="flex flex-wrap items-center gap-4">
-                  <label className="flex items-center gap-2">
-                    <span className="text-muted-foreground">fac_cp</span>
+                <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+                  <div className="flex items-center gap-2">
+                    <label className="flex items-center gap-2" htmlFor="datos-fac-cp">
+                      <span className="text-muted-foreground">Factor capacidad</span>
+                    </label>
                     <Input
+                      id="datos-fac-cp"
                       type="number"
                       min={0}
                       max={1}
@@ -589,10 +622,23 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
                       value={facCp}
                       onChange={(event) => handleFacCpChange(event.target.value)}
                     />
-                  </label>
-                  <label className="flex items-center gap-2">
-                    <span className="text-muted-foreground">alta_co</span>
+                    <InfoHint label="Qué es el factor de capacidad">
+                      Qué parte de la capacidad de los salones puede ocuparse en cada turno. En
+                      cada día y turno, la suma de inscriptos de las evaluaciones que caen ahí no
+                      puede pasar de <strong>capacidad × este factor</strong>.
+                      <br />
+                      <br />
+                      Con 1 se usa toda la capacidad declarada; con 0,8 se reserva un 20% de
+                      margen. Bajarlo deja calendarios más holgados, pero vuelve más difícil que el
+                      modelo encuentre solución.
+                    </InfoHint>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="flex items-center gap-2" htmlFor="datos-alta-co">
+                      <span className="text-muted-foreground">Límite alta coincidencia</span>
+                    </label>
                     <Input
+                      id="datos-alta-co"
                       type="number"
                       min={0}
                       step={1}
@@ -601,7 +647,17 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
                       value={altaCo}
                       onChange={(event) => handleAltaCoChange(event.target.value)}
                     />
-                  </label>
+                    <InfoHint label="Qué es el límite de alta coincidencia">
+                      A partir de cuántos estudiantes en común (según{" "}
+                      <code className="font-mono">coincidencia.csv</code>) dos evaluaciones se
+                      consideran de alta coincidencia.
+                      <br />
+                      <br />
+                      Un par que llega a ese número queda obligado a separarse al menos{" "}
+                      <strong>2 días</strong>. Cuanto más bajo, más pares se separan y más
+                      exigente se vuelve el calendario.
+                    </InfoHint>
+                  </div>
                 </div>
                 {error && (
                   <p className="text-xs text-destructive" role="alert">
@@ -637,7 +693,7 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
               <span className="min-w-0 flex-1 truncate text-muted-foreground">
                 {file ? file.name : "sin archivo"}
               </span>
-              {file && !SUBSTEP2_FILES.includes(name) && (
+              {file && (
                 <Button
                   type="button"
                   variant="ghost"
@@ -664,6 +720,7 @@ export function FileUploadForm({ onCaseCreated }: FileUploadFormProps) {
               >
                 Elegir archivo
               </Label>
+              <CsvSchemaHint schema={name} label={LABELS[name]} />
               </div>
               {error && (
                 <p className="text-xs text-destructive" role="alert">

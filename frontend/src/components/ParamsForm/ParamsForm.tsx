@@ -13,6 +13,7 @@ import { Checkbox } from "../ui/checkbox";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Select } from "../ui/select";
+import { CsvSchemaHint } from "../ui/csv-schema-hint";
 import { cn } from "../../lib/utils";
 
 const NOMBRE_CORRIDA_PATTERN = /^[\w\- ]+$/;
@@ -221,6 +222,7 @@ export function ParamsForm({ onSubmit, submitting = false, initialValues }: Para
             >
               Elegir archivo
             </Label>
+            <CsvSchemaHint schema="warm_start" label="warm start" />
             <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
               {warmStartFile ? warmStartFile.name : "sin archivo"}
             </span>

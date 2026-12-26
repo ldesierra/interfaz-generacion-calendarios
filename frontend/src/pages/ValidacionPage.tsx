@@ -2,10 +2,12 @@ import { useState, type ChangeEvent } from "react";
 import { AlertTriangle, CheckCircle2, Copy } from "lucide-react";
 import { ApiError, validateCalendarUcs } from "../api/client";
 import type { UcCheckResult } from "../api/types";
+import type { CsvSchemaName } from "../lib/csvSchemas";
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button, buttonVariants } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";
 import { Label } from "../components/ui/label";
+import { CsvSchemaHint } from "../components/ui/csv-schema-hint";
 import { cn } from "../lib/utils";
 
 const FORMATO_LABEL: Record<string, string> = {
@@ -79,6 +81,7 @@ export function ValidacionPage() {
               id="archivo-calendario"
               label="Calendario"
               hint="Calendario exportado"
+              schema="calendario"
               file={calendario}
               onChange={pick(setCalendario)}
             />
@@ -86,6 +89,7 @@ export function ValidacionPage() {
               id="archivo-ucs"
               label="Unidades curriculares"
               hint="unidades_curriculares.csv (columnas: código y nombre)"
+              schema="unidades_curriculares"
               file={ucs}
               onChange={pick(setUcs)}
             />
@@ -113,11 +117,12 @@ interface FileRowProps {
   id: string;
   label: string;
   hint: string;
+  schema: CsvSchemaName;
   file: File | null;
   onChange: (event: ChangeEvent<HTMLInputElement>) => void;
 }
 
-function FileRow({ id, label, hint, file, onChange }: FileRowProps) {
+function FileRow({ id, label, hint, schema, file, onChange }: FileRowProps) {
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border px-3 py-2 text-sm">
       <span className="w-44 shrink-0 font-normal">{label}</span>
@@ -131,6 +136,7 @@ function FileRow({ id, label, hint, file, onChange }: FileRowProps) {
       >
         Elegir archivo
       </Label>
+      <CsvSchemaHint schema={schema} label={label} />
     </div>
   );
 }
