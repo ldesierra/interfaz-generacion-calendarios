@@ -112,6 +112,18 @@ describe("ParamsForm", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/elegí un archivo/i);
   });
 
+  it("explica la estructura del CSV de warm start junto al botón de elegirlo", async () => {
+    const user = userEvent.setup();
+    render(<ParamsForm onSubmit={vi.fn()} />);
+
+    await user.click(screen.getByLabelText(/usar warm start/i));
+
+    expect(
+      screen.getByRole("button", { name: /estructura del csv de warm start/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("tooltip")).toHaveTextContent("nombre_variable");
+  });
+
   it("submits the warm start file when checked and selected", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn();

@@ -5,6 +5,7 @@ import { cn } from "../../lib/utils";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button, buttonVariants } from "../ui/button";
 import { Label } from "../ui/label";
+import { CsvSchemaHint } from "../ui/csv-schema-hint";
 import { CalendarioTable } from "./CalendarioTable";
 
 function readFileText(file: File): Promise<string> {
@@ -80,6 +81,7 @@ export function CalendarioUpload({ onContinue }: CalendarioUploadProps) {
         >
           Elegir archivo
         </Label>
+        <CsvSchemaHint schema="calendario" label="calendario vigente" />
       </div>
 
       {error && (

@@ -232,6 +232,21 @@ describe("FileUploadForm", () => {
     }
   });
 
+  it('ofrece "Ver archivo" en los CSV del paso 2, igual que en el paso 1', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<FileUploadForm onCaseCreated={vi.fn()} />);
+
+    await goToOverlapSubstep(user);
+    // Sin archivo todavía no hay nada que ver.
+    expect(screen.queryByRole("button", { name: /ver archivo/i })).not.toBeInTheDocument();
+
+    await uploadFiles(user, container, SUBSTEP2_FILES);
+
+    expect(screen.getAllByRole("button", { name: /ver archivo/i })).toHaveLength(
+      SUBSTEP2_FILES.length,
+    );
+  });
+
   it("goes back a substep at a time with Atrás", async () => {
     const user = userEvent.setup();
     const { container } = render(<FileUploadForm onCaseCreated={vi.fn()} />);
@@ -279,8 +294,43 @@ describe("FileUploadForm", () => {
 
     await selectDia(user, container, 3);
     expect(diasRow).toHaveTextContent("2 día(s) seleccionado(s)");
-    // Día 2 no fue seleccionado, así que el día 3 salta directo al id 3.
-    expect(container.querySelector('[data-testid="dia-cell-3"]')).toHaveTextContent("3");
+    // Saltearse el 2 no saltea la numeración: el segundo día elegido es el 2,
+    // aunque al modelo vaya con id 3 (ver el test de dias.csv más abajo).
+    expect(container.querySelector('[data-testid="dia-cell-3"]')).toHaveTextContent("2");
+
+    await selectDia(user, container, 8);
+    expect(container.querySelector('[data-testid="dia-cell-8"]')).toHaveTextContent("3");
+  });
+
+  it("numera los días de corrido en pantalla pero manda los ids del modelo", async () => {
+    const user = userEvent.setup();
+    mockFetch(
+      () =>
+        new Response(JSON.stringify({ case_id: "abc123", created_at: "x", files_received: REQUIRED_FILES }), {
+          status: 201,
+        }),
+    );
+
+    const { container } = render(<FileUploadForm onCaseCreated={vi.fn()} />);
+    await goToCaseSubstep(user, container);
+
+    // Días 1 y 3 del mes: en pantalla son "Día 1" y "Día 2"...
+    await selectDia(user, container, 1);
+    await selectDia(user, container, 3);
+    expect(container.querySelector('[data-testid="turno-row-1"]')).toHaveTextContent("Día 1");
+    expect(container.querySelector('[data-testid="turno-row-3"]')).toHaveTextContent("Día 2");
+    expect(container.querySelector('[data-testid="capacidad-row-3-1"]')).toHaveTextContent("Día 2");
+
+    await fillTodasLasCapacidades(user, container);
+    await clickContinuar(user);
+
+    // ...pero a los CSV va el id que mide la distancia real (1 y 3), que es de
+    // lo que depende la separación mínima del solver.
+    const [, options] = vi.mocked(fetch).mock.calls.find(([input]) => input === "/api/cases")!;
+    const body = options!.body as FormData;
+    expect(await leerCsv(body.get("dias") as File)).toBe("id\n1\n3\n");
+    expect(await leerCsv(body.get("turnos_dias") as File)).toContain("3,1");
+    expect(await leerCsv(body.get("capacidad") as File)).toContain("3,1,100");
   });
 
   it("shows one turno row per selected día, dynamically, and toggles turnos on/off", async () => {
@@ -366,6 +416,47 @@ describe("FileUploadForm", () => {
     expect(await leerCsv(enviado)).toBe(
       "id_dia,id_turno,capacidad\n1,1,2400\n1,2,2400\n1,3,2400\n",
     );
+  });
+
+  it("manda los valores por defecto de datos cuando el usuario no los toca", async () => {
+    const user = userEvent.setup();
+    mockFetch(
+      () =>
+        new Response(JSON.stringify({ case_id: "abc123", created_at: "x", files_received: REQUIRED_FILES }), {
+          status: 201,
+        }),
+    );
+
+    const { container } = render(<FileUploadForm onCaseCreated={vi.fn()} />);
+    await goToCaseSubstep(user, container);
+    // Todo el substep 3 menos "datos", que ya viene con 1 y 50.
+    await uploadFiles(
+      user,
+      container,
+      CASE_FILES.filter((name) => name !== "datos"),
+    );
+    await clickContinuar(user);
+
+    const [, options] = vi.mocked(fetch).mock.calls.find(([input]) => input === "/api/cases")!;
+    const enviado = (options!.body as FormData).get("datos") as File;
+    expect(await leerCsv(enviado)).toBe("fac_cp,alta_co\n1,50\n");
+  });
+
+  it("muestra los campos de datos con nombres en castellano y sus valores por defecto", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<FileUploadForm onCaseCreated={vi.fn()} />);
+    await goToCaseSubstep(user, container);
+
+    expect(screen.getByLabelText(/factor capacidad/i)).toHaveValue(1);
+    expect(screen.getByLabelText(/límite alta coincidencia/i)).toHaveValue(50);
+
+    // Y cada uno explica qué hace, para quien ve el formulario por primera vez.
+    expect(
+      screen.getByRole("button", { name: /qué es el factor de capacidad/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /qué es el límite de alta coincidencia/i }),
+    ).toBeInTheDocument();
   });
 
   it("submits the case and calls onCaseCreated on success", async () => {

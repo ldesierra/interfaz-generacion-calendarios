@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "../ui/button";
 import { cn } from "../../lib/utils";
-import { computeDiaIds, isSameDate } from "../../lib/dias";
+import { isSameDate } from "../../lib/dias";
 
 const WEEKDAY_LABELS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"];
 const MAX_MONTHS_FORWARD = 12;
@@ -40,10 +40,13 @@ export function DiasCalendarSelector({ selectedDates, onChange }: DiasCalendarSe
   const [viewMonth, setViewMonth] = useState(initialMonth);
   const maxMonth = useMemo(() => addMonths(initialMonth, MAX_MONTHS_FORWARD), [initialMonth]);
 
-  const idByTime = useMemo(() => {
+  // La celda muestra la posición del día entre los elegidos (1, 2, 3...), no el
+  // id que va a los CSV: ése salta cuando se saltean días del calendario
+  // porque el modelo mide distancias con él, y ver un "5" después de un "2"
+  // sólo confunde. El id lo sigue calculando `lib/dias` al armar los CSV.
+  const ordenByTime = useMemo(() => {
     const sorted = [...selectedDates].sort((a, b) => a.getTime() - b.getTime());
-    const ids = computeDiaIds(sorted);
-    return new Map(sorted.map((date, index) => [date.getTime(), ids[index]]));
+    return new Map(sorted.map((date, index) => [date.getTime(), index + 1]));
   }, [selectedDates]);
 
   const cells = useMemo(() => buildMonthCells(viewMonth), [viewMonth]);
@@ -93,8 +96,8 @@ export function DiasCalendarSelector({ selectedDates, onChange }: DiasCalendarSe
       <div className="grid grid-cols-7 gap-1">
         {cells.map((date, index) => {
           if (!date) return <span key={`blank-${index}`} />;
-          const id = idByTime.get(date.getTime());
-          const isSelected = id !== undefined;
+          const orden = ordenByTime.get(date.getTime());
+          const isSelected = orden !== undefined;
           return (
             <button
               key={date.getTime()}
@@ -110,7 +113,7 @@ export function DiasCalendarSelector({ selectedDates, onChange }: DiasCalendarSe
                   : "text-foreground hover:bg-accent hover:text-accent-foreground",
               )}
             >
-              {isSelected ? id : date.getDate()}
+              {isSelected ? orden : date.getDate()}
             </button>
           );
         })}

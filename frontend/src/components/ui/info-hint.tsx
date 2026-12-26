@@ -1,4 +1,4 @@
-import { Info } from "lucide-react";
+import { Info, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
@@ -6,6 +6,10 @@ interface InfoHintProps {
   children: ReactNode;
   label?: string;
   className?: string;
+  /** Ícono del disparador. Por defecto la "i"; los `?` de los CSV usan
+   *  `CircleQuestionMark` para distinguir "cómo tiene que ser el archivo" de
+   *  "qué significa esta opción". */
+  icon?: LucideIcon;
 }
 
 /** Ícono de ayuda que muestra el detalle al pasar el mouse o al enfocarlo con
@@ -14,7 +18,12 @@ interface InfoHintProps {
  *
  *  Es un `button` y no un `span` a propósito: así entra en el orden de
  *  tabulación y `group-focus-within` lo abre sin mouse. */
-export function InfoHint({ children, label = "Más información", className }: InfoHintProps) {
+export function InfoHint({
+  children,
+  label = "Más información",
+  className,
+  icon: Icon = Info,
+}: InfoHintProps) {
   return (
     <span className="group relative inline-flex shrink-0">
       <button
@@ -22,7 +31,7 @@ export function InfoHint({ children, label = "Más información", className }: I
         aria-label={label}
         className="rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <Info className="size-4" aria-hidden="true" />
+        <Icon className="size-4" aria-hidden="true" />
       </button>
       <span
         role="tooltip"
